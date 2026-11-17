@@ -110,7 +110,7 @@ namespace Claw.Emby.CustomItemUI.Api
             {
                 var key = Key(id);
                 if (!trailers.TryGetValue(key, out var t) && !trailers.TryGetValue(id, out t))
-                    t = Describe(lib.GetItemById(ParseId(id)), null);
+                    t = Describe(ResolveItem(lib, id), null);
                 var m = ix.Match(t);
                 if (m?.Owned == null) continue;
                 res.Items.Add(ToSwap(m, id, user));
@@ -158,7 +158,7 @@ namespace Claw.Emby.CustomItemUI.Api
             {
                 var t = Describe(it, ParentType(it));
                 if (t == null) continue;
-                map[Key(t.Id)] = t;
+                IndexTrailer(map, it, t);
                 list.Add(t);
             }
             var swapped = ix.CountMatches(list, out var considered, out var extras, out var imdb, out var tmdb, out var title);
@@ -223,7 +223,7 @@ namespace Claw.Emby.CustomItemUI.Api
             double? aspect = o.PrimaryImageAspectRatio;
             try
             {
-                var item = Libraries().GetItemById(ParseId(o.Id));
+                var item = ResolveItem(Libraries(), o.Id);
                 var dtoSvc = Dtos();
                 if (item != null && dtoSvc != null)
                 {
@@ -246,14 +246,38 @@ namespace Claw.Emby.CustomItemUI.Api
 
         private static string Key(string id)
         {
-            var g = ParseId(id);
-            return g == Guid.Empty ? (id ?? "") : g.ToString("D");
+            if (LibraryIds.TryGuid(id, out var g)) return g.ToString("D");
+            return id ?? "";
         }
 
-        private static Guid ParseId(string s)
+        static void IndexTrailer(Dictionary<string, TrailerInfo> map, BaseItem item, TrailerInfo t)
         {
-            if (Guid.TryParse(s, out var g)) return g;
-            return Guid.Empty;
+            if (map == null || t == null) return;
+            if (!string.IsNullOrEmpty(t.Id)) map[Key(t.Id)] = t;
+            if (item == null) return;
+            map[item.Id.ToString("D")] = t;
+            map[item.Id.ToString("N")] = t;
+            if (item.InternalId != 0) map[item.InternalId.ToString()] = t;
+        }
+
+        static BaseItem ResolveItem(ILibraryManager lib, string id)
+        {
+            if (lib == null || string.IsNullOrWhiteSpace(id)) return null;
+            try
+            {
+                if (LibraryIds.TryGuid(id, out var g))
+                {
+                    var it = lib.GetItemById(g);
+                    if (it != null) return it;
+                }
+                if (LibraryIds.TryInternalId(id, out var n))
+                {
+                    var it = lib.GetItemById(n);
+                    if (it != null) return it;
+                }
+            }
+            catch { }
+            return null;
         }
     }
 }

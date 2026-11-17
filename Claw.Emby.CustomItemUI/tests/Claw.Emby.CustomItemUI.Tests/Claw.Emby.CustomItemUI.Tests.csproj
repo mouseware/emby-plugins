@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\..\shared\TrailerMatcher.cs" Link="TrailerMatcher.cs" />
+    <Compile Include="..\..\..\shared\ScriptAndIds.cs" Link="ScriptAndIds.cs" />
   </ItemGroup>
 </Project>

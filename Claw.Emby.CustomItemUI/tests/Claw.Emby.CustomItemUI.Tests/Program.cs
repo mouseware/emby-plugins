@@ -95,6 +95,16 @@ class Program
         int n2 = miIx.CountMatches(batch, out var c2, out var e2, out var i2, out var tm2, out var ty2);
         Ok(n2 == 2 && c2 == 3 && e2 == 0 && i2 == 1 && tm2 == 0 && ty2 == 1, $"MI batch counts n={n2} c={c2} title={ty2}");
 
+        var shelter26 = M("m-s26", "Shelter", 2026, "tt32357218", "1290821");
+        var shelterOnly = TrailerIndex.Build(new[] { shelter26 });
+        Ok(shelterOnly.Match(T("t-s", "Shelter", 2026, null, null))?.Owned.Id == "m-s26", "Shelter 2026 trailer matches owned Shelter (2026) by title+year");
+        Ok(shelterOnly.Match(T("t-s2", "Shelter", 2026, "tt32357218", null))?.How == "imdb", "Shelter 2026 matches by IMDb when the trailer has the id");
+        Ok(shelterOnly.Match(T("t-s3", "Shelter", null, null, null))?.Owned.Id == "m-s26", "Shelter trailer with no year matches the only owned Shelter");
+        var twoShelters = TrailerIndex.Build(new[] { shelter26, M("m-s14", "Shelter", 2014, "tt1414382", "241239") });
+        Ok(twoShelters.Match(T("t-s", "Shelter", 2026, null, null))?.Owned.Id == "m-s26", "two films named Shelter: year 2026 picks the 2026 movie");
+        Ok(twoShelters.Match(T("t-s14", "Shelter", 2014, null, null))?.Owned.Id == "m-s14", "two films named Shelter: year 2014 picks the 2014 movie");
+        Ok(twoShelters.Match(T("t-sX", "Shelter", null, null, null)) == null, "two films named Shelter: no year and no provider id stays unmatched");
+
         Console.WriteLine(P + " passed, " + F + " failed");
         return F == 0 ? 0 : 1;
     }

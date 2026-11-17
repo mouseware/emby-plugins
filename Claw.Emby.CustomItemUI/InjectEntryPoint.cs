@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using System.Text;
-using System.Text.RegularExpressions;
+using Claw.Emby.Shared;
 using MediaBrowser.Controller.Dto;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Net;
@@ -74,7 +74,7 @@ namespace Claw.Emby.CustomItemUI
                 File.WriteAllText(scriptPath, js, new UTF8Encoding(false));
             }
 
-            EnsureScriptTag(indexPath);
+            EnsureScriptTag(indexPath, Plugin.Instance.Version.ToString());
             logger?.Info("Custom Item UI deployed to {0}", dashboardUi);
         }
 
@@ -96,7 +96,7 @@ namespace Claw.Emby.CustomItemUI
             return Directory.Exists(fallback) ? fallback : null;
         }
 
-        private static void EnsureScriptTag(string indexPath)
+        private static void EnsureScriptTag(string indexPath, string version)
         {
             if (!File.Exists(indexPath))
             {
@@ -104,26 +104,9 @@ namespace Claw.Emby.CustomItemUI
             }
 
             var html = File.ReadAllText(indexPath, Encoding.UTF8);
-            if (html.IndexOf(ScriptFileName, StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                return;
-            }
-
-            var tag = "<script src=\"" + ScriptFileName + "\" defer></script>";
-            var replaced = Regex.Replace(
-                html,
-                "(<script\\s+src=[\"']apploader\\.js[\"'][^>]*>\\s*</script>)",
-                tag + "\n    $1",
-                RegexOptions.IgnoreCase);
-
-            if (replaced == html)
-            {
-                replaced = Regex.IsMatch(html, "</body>", RegexOptions.IgnoreCase)
-                    ? Regex.Replace(html, "</body>", "    " + tag + "\n</body>", RegexOptions.IgnoreCase)
-                    : html + "\n" + tag + "\n";
-            }
-
-            File.WriteAllText(indexPath, replaced, new UTF8Encoding(false));
+            var updated = ScriptTagPatcher.Apply(html, ScriptFileName, version);
+            if (updated != html)
+                File.WriteAllText(indexPath, updated, new UTF8Encoding(false));
         }
     }
 }
