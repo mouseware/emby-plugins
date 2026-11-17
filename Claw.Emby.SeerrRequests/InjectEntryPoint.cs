@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using System.Threading;
 using Claw.Emby.SeerrRequests.Core;
+using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Plugins;
 using MediaBrowser.Model.Logging;
 
@@ -19,13 +20,20 @@ namespace Claw.Emby.SeerrRequests
         private static readonly TimeSpan FirstDelay = TimeSpan.FromSeconds(25);
         private static readonly TimeSpan RecheckDelay = TimeSpan.FromSeconds(100);
 
+        public static InjectEntryPoint Instance { get; private set; }
+
         private readonly ILogger _logger;
         private Timer _first;
         private Timer _recheck;
 
-        public InjectEntryPoint(ILogManager logManager)
+        // SimpleInjector (Emby 4.10) requires exactly one public constructor.
+        public InjectEntryPoint(IUserManager userManager, ILibraryManager library, ILogManager logManager)
         {
-            _logger = logManager.GetLogger("SeerrRequests");
+            Instance = this;
+            if (userManager != null) SeerrServices.Users = userManager;
+            if (library != null) SeerrServices.Library = library;
+            if (logManager != null) SeerrServices.Logs = logManager;
+            _logger = logManager != null ? logManager.GetLogger("SeerrRequests") : null;
         }
 
         public void Run()
@@ -38,6 +46,7 @@ namespace Claw.Emby.SeerrRequests
         {
             _first?.Dispose();
             _recheck?.Dispose();
+            if (Instance == this) Instance = null;
         }
 
         private void SafeDeploy(string reason)

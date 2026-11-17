@@ -51,6 +51,7 @@ class Program
         Activity();
         Patcher();
         Client();
+        UserManagerDi();
         Console.WriteLine(P + " passed, " + F + " failed");
         return F == 0 ? 0 : 1;
     }
@@ -292,5 +293,20 @@ Ok(Eligibility.NotConfiguredMessage.IndexOf("isn't set up yet", StringComparison
         var denied = bad.GetMe();
         Ok(denied == null, "wrong key is rejected (auth/me)");
         Ok(logs.All(l => l.IndexOf(MockSeerr.FakeKey, StringComparison.Ordinal) < 0), "logs still clean after all client calls");
+    }
+
+    static void UserManagerDi()
+    {
+        // Emby 4.10 constructs plugin IService types without setting public properties.
+        // 1.0.3 only read the UserManager property, so People reported "UserManager was not available".
+        object fromService = null;
+        object fromEntryPoint = null;
+        Ok(ServiceInjection.Resolve<object>(fromService, fromEntryPoint) == null, "missing IService ctor and missing entry-point fallback is detected (the 1.0.3 UserManager bug)");
+
+        var fallback = new object();
+        Ok(object.ReferenceEquals(ServiceInjection.Resolve<object>(null, fallback), fallback), "IUserManager from the IServerEntryPoint constructor is used when the IService property is unset");
+
+        var ctor = new object();
+        Ok(object.ReferenceEquals(ServiceInjection.Resolve(ctor, fallback), ctor), "IService constructor injection wins over the entry-point fallback");
     }
 }

@@ -16,6 +16,7 @@
     <Compile Include="..\..\Core\ActivityStore.cs" Link="ActivityStore.cs" />
     <Compile Include="..\..\Core\SeerrClient.cs" Link="SeerrClient.cs" />
     <Compile Include="..\..\Core\IndexHtmlPatcher.cs" Link="IndexHtmlPatcher.cs" />
+    <Compile Include="..\..\Core\ServiceInjection.cs" Link="ServiceInjection.cs" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="MediaBrowser.Model">

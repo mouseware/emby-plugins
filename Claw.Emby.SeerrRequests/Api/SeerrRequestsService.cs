@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Claw.Emby.SeerrRequests;
 using Claw.Emby.SeerrRequests.Core;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
@@ -171,6 +172,34 @@ namespace Claw.Emby.SeerrRequests.Api
         public IAuthorizationContext Auth { get; set; }
         public ILogManager LogManager { get; set; }
         public IRequest Request { get; set; }
+
+        readonly IUserManager _users;
+        readonly ILibraryManager _library;
+        readonly ILogManager _logs;
+
+        // SimpleInjector (Emby 4.10) requires exactly one public constructor.
+        // Plugin IService types are created with this empty ctor; IUserManager comes from InjectEntryPoint.
+        public SeerrRequestsService() { }
+
+        internal SeerrRequestsService(IUserManager userManager, ILibraryManager library, ILogManager logManager)
+        {
+            _users = userManager;
+            _library = library;
+            _logs = logManager;
+            UserManager = userManager;
+            Library = library;
+            LogManager = logManager;
+        }
+
+        IUserManager Users()
+        {
+            return SeerrServices.ResolveUsers(UserManager ?? _users);
+        }
+
+        ILibraryManager Libraries()
+        {
+            return SeerrServices.ResolveLibrary(Library ?? _library);
+        }
 
         /// <summary>Optional override for tests; the live plugin constructs a client per call.</summary>
         internal static Func<PluginConfiguration, ILogger, SeerrClient> ClientFactory { get; set; }
@@ -403,10 +432,11 @@ namespace Claw.Emby.SeerrRequests.Api
                 });
             }
 
-            if (Library == null) return dto;
+            var library = Libraries();
+            if (library == null) return dto;
             try
             {
-                var folders = Library.GetVirtualFolders();
+                var folders = library.GetVirtualFolders();
                 if (folders != null) foreach (var vf in folders)
                 {
                     if (vf == null) continue;
@@ -416,7 +446,7 @@ namespace Claw.Emby.SeerrRequests.Api
             catch { /* older servers */ }
             try
             {
-                var cols = Library.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "CollectionFolder" }, Recursive = false });
+                var cols = library.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "CollectionFolder" }, Recursive = false });
                 if (cols != null) foreach (var it in cols)
                 {
                     if (it == null) continue;
@@ -426,7 +456,7 @@ namespace Claw.Emby.SeerrRequests.Api
             catch { /* optional */ }
             try
             {
-                var root = Library.GetUserRootFolder();
+                var root = library.GetUserRootFolder();
                 if (root != null)
                 {
                     var kids = root.GetChildren(new InternalItemsQuery()) ?? Array.Empty<BaseItem>();
@@ -440,7 +470,7 @@ namespace Claw.Emby.SeerrRequests.Api
             catch { /* optional */ }
             try
             {
-                var channels = Library.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "Channel" }, Recursive = false }) ?? Array.Empty<BaseItem>();
+                var channels = library.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "Channel" }, Recursive = false }) ?? Array.Empty<BaseItem>();
                 foreach (var ch in channels)
                 {
                     if (ch == null) continue;
@@ -490,36 +520,37 @@ namespace Claw.Emby.SeerrRequests.Api
                 }
             }
 
-            if (UserManager == null)
+            var um = Users();
+            if (um == null)
                 errors.Add("UserManager was not available.");
 
-            if (UserManager != null)
+            if (um != null)
             {
-                TryTake("GetUserList", () => Take(UserManager.GetUserList(new UserQuery())));
-                TryTake("GetUserList hidden", () => Take(UserManager.GetUserList(new UserQuery { IsHidden = true })));
+                TryTake("GetUserList", () => Take(um.GetUserList(new UserQuery())));
+                TryTake("GetUserList hidden", () => Take(um.GetUserList(new UserQuery { IsHidden = true })));
                 TryTake("GetUsers", () =>
                 {
-                    var qr = UserManager.GetUsers(new UserQuery());
+                    var qr = um.GetUsers(new UserQuery());
                     if (qr != null) Take(qr.Items);
                 });
                 TryTake("GetUserIdList", () =>
                 {
-                    var ids = UserManager.GetUserIdList(new UserQuery());
+                    var ids = um.GetUserIdList(new UserQuery());
                     if (ids == null) return;
                     foreach (var id in ids)
-                        Take(new[] { UserManager.GetUserById(id) });
+                        Take(new[] { um.GetUserById(id) });
                 });
-                TryTake("Users", () => Take(UserManager.Users));
+                TryTake("Users", () => Take(um.Users));
             }
             TryTake("CurrentUser", () =>
             {
                 var u = CurrentUser();
                 if (u != null) { Take(new[] { u }); return; }
                 var info = Auth != null && Request != null ? Auth.GetAuthorizationInfo(Request) : null;
-                if (info == null || UserManager == null) return;
+                if (info == null || um == null) return;
                 if (info.User != null) { Take(new[] { info.User }); return; }
                 if (info.UserId != 0)
-                    Take(new[] { UserManager.GetUserById(info.UserId) });
+                    Take(new[] { um.GetUserById(info.UserId) });
             });
 
             list.Sort((a, b) => string.Compare(a != null ? a.Name : null, b != null ? b.Name : null, StringComparison.OrdinalIgnoreCase));
@@ -808,7 +839,11 @@ namespace Claw.Emby.SeerrRequests.Api
 
         ILogger Logger()
         {
-            try { return LogManager != null ? LogManager.GetLogger("SeerrRequests") : null; }
+            try
+            {
+                var logs = SeerrServices.ResolveLogs(LogManager ?? _logs);
+                return logs != null ? logs.GetLogger("SeerrRequests") : null;
+            }
             catch { return null; }
         }
 
