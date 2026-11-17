@@ -8,7 +8,10 @@ const OWNED={
   'tr-silence':{TrailerId:'tr-silence',Id:'mv-silence',Name:'The Silence of the Lambs',Type:'Movie',Year:1991,ImageTag:'img-silence',Match:'imdb'},
   'tr-bambi':{TrailerId:'tr-bambi',Id:'mv-bambi',Name:'Bambi',Type:'Movie',Year:1942,ImageTag:'img-bambi',Match:'tmdb'},
   'tr-year':{TrailerId:'tr-year',Id:'mv-year',Name:'Only Year',Type:'Movie',Year:2001,ImageTag:'img-year',Match:'title-year'},
-  'tr-mi':{TrailerId:'tr-mi',Id:'mv-mi',Name:'Mission Impossible The Final Reckoning',Type:'Movie',Year:2025,ImageTag:'img-mi',Match:'title-year'}
+  'tr-mi':{TrailerId:'tr-mi',Id:'mv-mi',Name:'Mission Impossible The Final Reckoning',Type:'Movie',Year:2025,ImageTag:'img-mi',Match:'title-year'},
+  '12755577':{TrailerId:'12755577',Id:'guid-wm',InternalId:'12600001',Name:'A Working Man',Type:'Movie',Year:2025,ImageTag:'img-wm',Match:'imdb'},
+  '12754950':{TrailerId:'12754950',Id:'guid-shelter',InternalId:'12629024',Name:'Shelter',Type:'Movie',Year:2026,ImageTag:'img-shelter',Match:'title-year'},
+  '12755134':{TrailerId:'12755134',Id:'guid-mi2',InternalId:'12163534',Name:'Mission Impossible The Final Reckoning',Type:'Movie',Year:2025,ImageTag:'img-mi',Match:'title-year'}
   // tr-unowned and tr-extra have no mapping
 };
 
@@ -37,6 +40,7 @@ window.ApiClient={
   getCurrentUser:function(){return Promise.resolve({Name:'alice',Policy:{IsAdministrator:true}});},
   getPluginConfiguration:function(){return Promise.resolve(window.__cfg);},
   getUrl:function(p,q){return p+'?Ids='+(q&&q.Ids||'');},
+  getImageUrl:function(itemId,options){return 'img/'+itemId+'/Primary?tag='+((options&&options.tag)||'');},
   getJSON:function(url){
     if(/TrailerMap/.test(url)){
       window.__mapCalls++;
@@ -155,6 +159,53 @@ window.__boot=function(){
  ok(mi[1].Id==='tr-unowned' && mi[1].Type==='trailer','lowercase type unowned trailer unchanged');
  ok((await p.$$eval('.card',a=>a.map(x=>x.getAttribute('href'))))[0]==='#/item?id=mv-mi','MI play/link target is the owned movie');
  ok((await p.evaluate(()=>window.__mapCalls))>=1,'camelCase on: lookup ran');
+
+ // DOM tile swap: cards already in the page (home rows / lazy-loaded lists),
+ // using numeric InternalIds the Emby web client puts on data-id.
+ await p.reload(); await sleep(200);
+ await p.evaluate((owned)=>{
+   window.__cfg={Enabled:true,ReplaceOwnedTrailers:true,ApplyMode:'all'};
+   window.__owned=owned;
+   window.__mapCalls=0;
+ }, OWNED);
+ await p.evaluate(()=>{
+   function rawCard(id,name,type,year){
+     return '<div class="card"><button type="button" class="itemAction cardContent cardImageContainer" data-action="link" data-id="'+id+'" data-type="'+type+'" data-channelid="ch-trailers" data-serverid="srv"><img class="cardImage" src="trailer-'+id+'.jpg" alt=""></button><div class="cardFooter"><div class="cardText cardText-first">'+name+'</div><div class="cardText cardText-secondary">'+year+'</div></div></div>';
+   }
+   document.getElementById('row').innerHTML =
+     rawCard('12755577','A Working Man','Trailer',2025)+
+     rawCard('12754950','Shelter','Trailer',2026)+
+     rawCard('12755134','Mission: Impossible - The Final Reckoning','ChannelVideoItem',2025)+
+     rawCard('12755999','Unowned New Title','Trailer',2027);
+ });
+ await sleep(500);
+ const tiles=await p.evaluate(()=>[...document.querySelectorAll('#row .card')].map(c=>{
+   const a=c.querySelector('.itemAction')||c;
+   const img=c.querySelector('img.cardImage');
+   return {id:a.getAttribute('data-id'),type:a.getAttribute('data-type'),ch:a.getAttribute('data-channelid'),swapped:a.getAttribute('data-claw-swapped'),title:(c.querySelector('.cardText-first')||{}).textContent,img:img&&img.getAttribute('src')};
+ }));
+ ok(tiles[0].id==='12600001' && tiles[0].type==='Movie' && !tiles[0].ch && tiles[0].title==='A Working Man' && tiles[0].swapped==='imdb','DOM: A Working Man tile becomes the owned movie (numeric InternalId)');
+ ok(tiles[0].img && tiles[0].img.indexOf('img/12600001/Primary?tag=img-wm')>=0,'DOM: A Working Man poster is the movie Primary image');
+ ok(tiles[1].id==='12629024' && tiles[1].type==='Movie' && !tiles[1].ch && tiles[1].title==='Shelter' && tiles[1].swapped==='title-year','DOM: Shelter tile becomes the owned movie');
+ ok(tiles[1].img && tiles[1].img.indexOf('img/12629024/Primary?tag=img-shelter')>=0,'DOM: Shelter poster is the movie Primary image');
+ ok(tiles[2].id==='12163534' && tiles[2].type==='Movie' && !tiles[2].ch && tiles[2].title==='Mission Impossible The Final Reckoning','DOM: MI Final Reckoning tile becomes the owned movie');
+ ok(tiles[3].id==='12755999' && tiles[3].type==='Trailer' && tiles[3].ch==='ch-trailers' && !tiles[3].swapped,'DOM: unowned trailer tile is left alone');
+ ok((await p.evaluate(()=>window.__mapCalls))>=1,'DOM: one TrailerMap lookup for the rendered tiles');
+
+ // lazy-loaded row: a card inserted later is swapped too
+ await p.evaluate(()=>{
+   const row=document.getElementById('row');
+   const wrap=document.createElement('div');
+   wrap.innerHTML='<div class="card" id="lazy-shelter"><button type="button" class="itemAction cardContent cardImageContainer" data-action="link" data-id="12754950" data-type="Trailer" data-channelid="ch-trailers"><img class="cardImage" src="trailer-lazy.jpg" alt=""></button><div class="cardFooter"><div class="cardText cardText-first">Shelter Trailer</div></div></div>';
+   row.appendChild(wrap.firstChild);
+ });
+ await sleep(500);
+ const lazy=await p.evaluate(()=>{
+   const c=document.getElementById('lazy-shelter');
+   const a=c.querySelector('.itemAction');
+   return {id:a.getAttribute('data-id'),type:a.getAttribute('data-type'),title:c.querySelector('.cardText-first').textContent,img:c.querySelector('img').getAttribute('src')};
+ });
+ ok(lazy.id==='12629024' && lazy.type==='Movie' && lazy.title==='Shelter' && lazy.img.indexOf('img/12629024/Primary')>=0,'DOM: lazy-loaded Shelter tile is swapped by MutationObserver');
 
  fs.mkdirSync(SHOT,{recursive:true});
  await p.screenshot({path:path.join(SHOT,'trailers-replaced.png')});

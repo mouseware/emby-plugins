@@ -36,6 +36,8 @@ namespace Claw.Emby.CustomItemUI.Api
         public string ServerId { get; set; }
         public double? PrimaryImageAspectRatio { get; set; }
         public string Match { get; set; }
+        /// <summary>Numeric InternalId the Emby web client uses on cards (data-id).</summary>
+        public string InternalId { get; set; }
     }
 
     public class TrailerStats
@@ -219,11 +221,12 @@ namespace Claw.Emby.CustomItemUI.Api
         private TrailerSwapDto ToSwap(TrailerMatch m, string trailerId, User user)
         {
             var o = m.Owned;
-            string tag = o.ImageTag, server = o.ServerId;
+            string tag = o.ImageTag, server = o.ServerId, internalId = null;
             double? aspect = o.PrimaryImageAspectRatio;
             try
             {
                 var item = ResolveItem(Libraries(), o.Id);
+                if (item != null && item.InternalId != 0) internalId = item.InternalId.ToString();
                 var dtoSvc = Dtos();
                 if (item != null && dtoSvc != null)
                 {
@@ -240,7 +243,8 @@ namespace Claw.Emby.CustomItemUI.Api
             return new TrailerSwapDto
             {
                 TrailerId = trailerId, Id = o.Id, Name = o.Name, Type = o.Type, Year = o.Year,
-                ImageTag = tag, ServerId = server, PrimaryImageAspectRatio = aspect, Match = m.How
+                ImageTag = tag, ServerId = server, PrimaryImageAspectRatio = aspect, Match = m.How,
+                InternalId = internalId
             };
         }
 

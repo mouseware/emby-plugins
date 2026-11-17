@@ -179,8 +179,12 @@
     }
     cfgTried = true;
     var p = ApiClient.getPluginConfiguration(PLUGIN_ID).then(
-      function (c) { cfg = mergeCfg(c); return cfg; },
-      function () { cfg = cfg || mergeCfg(null); return cfg; }
+      function (c) {
+        if (c == null) { cfgPromise = null; cfg = cfg || mergeCfg(null); return cfg; }
+        cfg = mergeCfg(c);
+        return cfg;
+      },
+      function () { cfgPromise = null; cfg = cfg || mergeCfg(null); return cfg; }
     );
     cfgPromise = p;
     return p;
@@ -1151,9 +1155,11 @@
 
 
   // ===================================================================
-  // Replace trailers of movies I own (v1.3). When the setting is on, a
+  // Replace trailers of movies I own (v1.3.3). When the setting is on, a
   // Trailer item in any API list is swapped for the owned movie/series
   // (image, title, id) so cards, links and Play open the library item.
+  // Already-rendered and lazy-loaded tiles are updated in the DOM too
+  // (data-id, poster, title, play/link), including numeric InternalIds.
   // Mapping is one server call per batch, cached. Library extras and
   // titles the user doesn't own are left alone.
   // ===================================================================
@@ -1194,9 +1200,13 @@
       if (v && typeof v === "object") collectTrailers(v, out, depth + 1, seen);
     }
   }
+  function ownedSwapId(s) {
+    return s ? (s.InternalId || s.internalId || s.Id) : null;
+  }
   function applyTrailerSwap(it, s) {
-    if (!s || !s.Id) return;
-    it.Id = s.Id;
+    var newId = ownedSwapId(s);
+    if (!newId) return;
+    it.Id = newId;
     it.Name = s.Name;
     it.Type = s.Type || "Movie";
     it.IsFolder = false;
@@ -1204,15 +1214,16 @@
     it.ChannelName = null;
     it.ExtraType = null;
     if (s.Year != null) it.ProductionYear = s.Year;
-    if (s.ImageTag) {
+    if (s.ImageTag || s.imageTag) {
+      var tag = s.ImageTag || s.imageTag;
       it.ImageTags = it.ImageTags || {};
-      it.ImageTags.Primary = s.ImageTag;
-      it.PrimaryImageTag = s.ImageTag;
+      it.ImageTags.Primary = tag;
+      it.PrimaryImageTag = tag;
     }
-    if (s.PrimaryImageAspectRatio) it.PrimaryImageAspectRatio = s.PrimaryImageAspectRatio;
-    if (s.ServerId) it.ServerId = s.ServerId;
+    if (s.PrimaryImageAspectRatio || s.primaryImageAspectRatio) it.PrimaryImageAspectRatio = s.PrimaryImageAspectRatio || s.primaryImageAspectRatio;
+    if (s.ServerId || s.serverId) it.ServerId = s.ServerId || s.serverId;
     it.ClawReplacedTrailer = true;
-    it.ClawTrailerMatch = s.Match;
+    it.ClawTrailerMatch = s.Match || s.match;
   }
   function fetchTrailerMap(ids) {
     var need = [], map = {};
@@ -1259,21 +1270,138 @@
       });
     });
   }
+  function isSwapCard(el) {
+    if (!el || !el.getAttribute || el.getAttribute("data-claw-swapped")) return false;
+    var t = el.getAttribute("data-type") || "";
+    var ch = el.getAttribute("data-channelid");
+    if (eqi(t, "TvChannel") || eqi(t, "Program") || eqi(t, "LiveTvProgram") || eqi(t, "Recording")) return false;
+    return eqi(t, "Trailer") || eqi(t, "ChannelVideoItem") || !!ch;
+  }
+  function cardItemId(el) {
+    var id = el.getAttribute("data-id");
+    if (id) return id;
+    try {
+      var container = el.closest ? el.closest(".itemsContainer") : null;
+      var it = container && typeof container.getItemFromElement === "function" ? container.getItemFromElement(el) : null;
+      if (it && (it.Id || it.id)) return it.Id || it.id;
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+  function movieImageUrl(s) {
+    var id = ownedSwapId(s);
+    var tag = s.ImageTag || s.imageTag;
+    if (!id) return null;
+    if (typeof ApiClient !== "undefined" && typeof ApiClient.getImageUrl === "function") {
+      return ApiClient.getImageUrl(id, { type: "Primary", tag: tag, maxHeight: 400, quality: 90 });
+    }
+    return null;
+  }
+  function applyCardSwap(el, s) {
+    var newId = ownedSwapId(s);
+    if (!newId) return;
+    try {
+      var container = el.closest ? el.closest(".itemsContainer") : null;
+      var bound = container && typeof container.getItemFromElement === "function" ? container.getItemFromElement(el) : null;
+      if (bound && typeof bound === "object") applyTrailerSwap(bound, s);
+    } catch (e) { /* ignore */ }
+    var typ = s.Type || s.type || "Movie";
+    el.setAttribute("data-id", newId);
+    el.setAttribute("data-type", typ);
+    el.removeAttribute("data-channelid");
+    if (s.ServerId || s.serverId) el.setAttribute("data-serverid", s.ServerId || s.serverId);
+    el.setAttribute("data-claw-swapped", s.Match || s.match || "1");
+    if (el.hasAttribute("href") || (el.tagName && eqi(el.tagName, "A"))) {
+      var href = el.getAttribute("href") || "";
+      if (href && /([?&#]id=)[^&#]*/i.test(href)) el.setAttribute("href", href.replace(/([?&#]id=)[^&#]*/i, "$1" + encodeURIComponent(newId)));
+      else el.setAttribute("href", "#/item?id=" + encodeURIComponent(newId));
+    }
+    var box = (el.closest && (el.closest(".card") || el.closest(".listItem"))) || el;
+    var title = box.querySelector(".cardText-first, .listItemBodyText, .cardText");
+    if (title && s.Name) title.textContent = s.Name;
+    var url = movieImageUrl(s);
+    if (url) {
+      var imgs = box.querySelectorAll("img.cardImage, .cardImageContainer img, img.listItemImage, .listItemImage img");
+      for (var i = 0; i < imgs.length; i++) {
+        imgs[i].src = url;
+        imgs[i].removeAttribute("data-src");
+      }
+      var bgs = box.querySelectorAll(".cardImageContainer, .cardContent, .listItemImage");
+      for (var j = 0; j < bgs.length; j++) {
+        var st = bgs[j].style && bgs[j].style.backgroundImage;
+        if (st && st !== "none") bgs[j].style.backgroundImage = "url('" + url + "')";
+        if (bgs[j].classList) bgs[j].classList.remove("lazy");
+      }
+    }
+  }
+  function collectSwapCards(root) {
+    var scope = root && root.querySelectorAll ? root : document;
+    var nodes = scope.querySelectorAll("[data-id][data-type], [data-id][data-channelid], [data-type][data-channelid]");
+    var out = [];
+    for (var i = 0; i < nodes.length; i++) {
+      if (isSwapCard(nodes[i])) out.push(nodes[i]);
+    }
+    return out;
+  }
+  var cardScanQueued = false;
+  function scanTrailerCards() {
+    if (cardScanQueued) return;
+    cardScanQueued = true;
+    var go = function () {
+      cardScanQueued = false;
+      if (!document.body) return;
+      return loadConfig().then(function () {
+        var userP = (typeof ApiClient !== "undefined" && ApiClient.getCurrentUser)
+          ? ApiClient.getCurrentUser().then(function (u) { return u; }, function () { return null; })
+          : Promise.resolve(null);
+        return userP.then(function (user) {
+          if (!trailerOn(user)) return;
+          var cards = collectSwapCards(document);
+          if (!cards.length) return;
+          var ids = [], pairs = [];
+          for (var i = 0; i < cards.length; i++) {
+            var id = cardItemId(cards[i]);
+            if (!id) continue;
+            pairs.push({ el: cards[i], id: id });
+            if (ids.indexOf(id) < 0) ids.push(id);
+          }
+          if (!ids.length) return;
+          return fetchTrailerMap(ids).then(function (map) {
+            for (var k = 0; k < pairs.length; k++) {
+              var s = map[pairs[k].id] || trailerMem[pairs[k].id];
+              if (s) applyCardSwap(pairs[k].el, s);
+            }
+          });
+        });
+      }).then(null, function () { /* ignore scan errors */ });
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(go);
+    else setTimeout(go, 0);
+  }
   function wrapTrailerClient() {
-    if (typeof ApiClient === "undefined" || ApiClient.__clawTrailerWrap) return !!ApiClient;
-    ApiClient.__clawTrailerWrap = true;
-    function wrap(fn) {
-      return function () {
+    var c = typeof ApiClient !== "undefined" ? ApiClient : null;
+    if (!c) return false;
+    function wrapFn(obj, name) {
+      if (!obj || typeof obj[name] !== "function" || obj[name].__clawTrailerWrap) return;
+      var orig = obj[name];
+      var wrapped = function () {
         var arg0 = arguments[0];
         var url = arg0 && (typeof arg0 === "string" ? arg0 : arg0.url);
-        var p = fn.apply(this, arguments);
+        var p = orig.apply(this, arguments);
         if (!p || !p.then) return p;
         if (typeof url === "string" && url.indexOf("ClawCustomItemUI/Trailer") >= 0) return p;
         return p.then(function (data) { return maybeSwapTrailers(data); });
       };
+      wrapped.__clawTrailerWrap = true;
+      obj[name] = wrapped;
     }
-    if (ApiClient.ajax) ApiClient.ajax = wrap(ApiClient.ajax.bind(ApiClient));
-    if (ApiClient.getJSON) ApiClient.getJSON = wrap(ApiClient.getJSON.bind(ApiClient));
+    var proto = Object.getPrototypeOf(c);
+    if (proto && proto !== Object.prototype) {
+      wrapFn(proto, "ajax");
+      wrapFn(proto, "getJSON");
+    }
+    wrapFn(c, "ajax");
+    wrapFn(c, "getJSON");
+    c.__clawTrailerWrap = true;
     return true;
   }
   if (!wrapTrailerClient()) {
@@ -1297,6 +1425,11 @@
       } catch (e2) {
         console.warn("[claw-emby-ui] dashboard", e2);
       }
+      try {
+        scanTrailerCards();
+      } catch (e3) {
+        console.warn("[claw-emby-ui] trailers", e3);
+      }
     });
   }
 
@@ -1309,6 +1442,7 @@
     if (v.querySelector(".dashboardSections")) dashRefresh(v);
     if (isItemView(v)) onItemViewShow(v);
     else pruneWatched(null);
+    try { scanTrailerCards(); } catch (e3) { /* ignore */ }
   }, true);
   document.addEventListener("viewhide", function (e) {
     var v = e.target;
