@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Claw.Emby.CustomItemUI.Api;
+using Claw.Emby.Shared;
 
 class Program
 {
@@ -69,6 +69,31 @@ class Program
         };
         int n = ix.CountMatches(trailers, out var considered, out var extras, out var imdb, out var tmdb, out var title);
         Ok(n == 3 && considered == 4 && extras == 1 && imdb == 1 && tmdb == 1 && title == 1, $"counts n={n} c={considered} e={extras} imdb={imdb} tmdb={tmdb} title={title}");
+
+        // Mission: Impossible - The Final Reckoning (owned movie folder uses no colon; trailer title may use colon or en-dash)
+        var miOwned = M("m-mi", "Mission Impossible The Final Reckoning", 2025, "tt9603212", "575265");
+        var miIx = TrailerIndex.Build(new[] { miOwned, M("m1", "The Silence of the Lambs", 1991, "tt0102926", "274") });
+        var colon = miIx.Match(T("t-mi", "Mission: Impossible - The Final Reckoning", 2025, null, null));
+        Ok(colon != null && colon.Owned.Id == "m-mi" && colon.How == "title-year", "MI Final Reckoning: colon/dash trailer title matches owned movie");
+        var dash = miIx.Match(T("t-mi2", "Mission Impossible - The Final Reckoning", 2025, null, null));
+        Ok(dash != null && dash.Owned.Id == "m-mi", "MI Final Reckoning: hyphenated trailer title matches");
+        var en = miIx.Match(T("t-mi3", "Mission: Impossible \u2013 The Final Reckoning", 2025, null, null));
+        Ok(en != null && en.Owned.Id == "m-mi", "MI Final Reckoning: en-dash trailer title matches");
+        var noYear = miIx.Match(T("t-mi4", "Mission: Impossible - The Final Reckoning", null, null, null));
+        Ok(noYear != null && noYear.Owned.Id == "m-mi", "MI Final Reckoning: trailer with no year still matches the unique title");
+        var byImdb = miIx.Match(T("t-mi5", "Something Else", 2025, "tt9603212", null));
+        Ok(byImdb != null && byImdb.Owned.Id == "m-mi" && byImdb.How == "imdb", "MI Final Reckoning: IMDb id matches first");
+        var byTmdb = miIx.Match(T("t-mi6", "Something Else", 2025, null, "575265"));
+        Ok(byTmdb != null && byTmdb.How == "tmdb", "MI Final Reckoning: TMDb id matches when IMDb is missing");
+
+        var batch = new List<TrailerInfo>
+        {
+            T("t-mi", "Mission: Impossible - The Final Reckoning", 2025, null, null),
+            T("t1", "The Silence of the Lambs", 1991, "tt0102926", "274"),
+            T("tX", "Nope", 1990, "tt0000", null)
+        };
+        int n2 = miIx.CountMatches(batch, out var c2, out var e2, out var i2, out var tm2, out var ty2);
+        Ok(n2 == 2 && c2 == 3 && e2 == 0 && i2 == 1 && tm2 == 0 && ty2 == 1, $"MI batch counts n={n2} c={c2} title={ty2}");
 
         Console.WriteLine(P + " passed, " + F + " failed");
         return F == 0 ? 0 : 1;

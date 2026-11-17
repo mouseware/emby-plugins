@@ -372,7 +372,7 @@ define([], function () {
     view.querySelector("#txtVlcUrlTemplate").value = config.VlcUrlTemplate || "cvlc:///file:///{path}";
     view.querySelector("#txtShowVlcIcon").checked = config.ShowVlcIcon !== false;
     view.querySelector("#txtEnableRaisedLinkButtons").checked = config.EnableRaisedLinkButtons !== false;
-    view.querySelector("#chkReplaceOwnedTrailers").checked = !!config.ReplaceOwnedTrailers;
+    view.querySelector("#chkReplaceOwnedTrailers").checked = !!(config.ReplaceOwnedTrailers || config.replaceOwnedTrailers);
     view.querySelector("#txtButtonBorderRadius").value = config.ButtonBorderRadius || "1.5em";
     view.querySelector("#txtButtonTextColor").value = config.ButtonTextColor == null ? "#ffffff" : config.ButtonTextColor;
     view.querySelector("#txtButtonCustomCss").value = config.ButtonCustomCss || "";

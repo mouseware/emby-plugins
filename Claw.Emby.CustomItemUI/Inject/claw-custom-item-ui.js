@@ -132,10 +132,18 @@
     ReplaceOwnedTrailers: false
   };
 
+  function cfgVal(c, k) {
+    if (!c) return null;
+    if (c[k] != null) return c[k];
+    var camel = k.charAt(0).toLowerCase() + k.slice(1);
+    if (c[camel] != null) return c[camel];
+    return null;
+  }
   function mergeCfg(c) {
     var out = {};
     Object.keys(defaults).forEach(function (k) {
-      out[k] = c && c[k] != null ? c[k] : defaults[k];
+      var v = cfgVal(c, k);
+      out[k] = v != null ? v : defaults[k];
     });
     return out;
   }
@@ -167,8 +175,7 @@
     if (cfgPromise && !force) return cfgPromise;
     if (typeof ApiClient === "undefined" || !ApiClient.getPluginConfiguration) {
       cfg = cfg || mergeCfg(null);
-      cfgPromise = Promise.resolve(cfg);
-      return cfgPromise;
+      return Promise.resolve(cfg);
     }
     cfgTried = true;
     var p = ApiClient.getPluginConfiguration(PLUGIN_ID).then(
@@ -1155,12 +1162,21 @@
     var c = cfg || defaults;
     return !!(c.Enabled && c.ReplaceOwnedTrailers && userAllowed(user));
   }
+  function typOf(it) {
+    return it ? String(it.Type || it.type || "") : "";
+  }
+  function eqi(a, b) {
+    return String(a || "").toLowerCase() === String(b || "").toLowerCase();
+  }
   function isSwapTrailer(it) {
     if (!it || typeof it !== "object") return false;
-    if ((it.Type || it.type) !== "Trailer") return false;
     if (it.IsFolder || it.ClawReplacedTrailer) return false;
-    if (it.ChannelId) return true;
-    if (it.ExtraType) return false;
+    var t = typOf(it);
+    var ch = it.ChannelId || it.channelId;
+    var isTrailer = eqi(t, "Trailer") || eqi(t, "ChannelVideoItem") || !!ch;
+    if (!isTrailer) return false;
+    // Local extras attached to a library item (ExtraType, no channel) stay put.
+    if ((it.ExtraType || it.extraType) && !ch && !eqi(t, "ChannelVideoItem")) return false;
     return true;
   }
   function collectTrailers(node, out, depth, seen) {

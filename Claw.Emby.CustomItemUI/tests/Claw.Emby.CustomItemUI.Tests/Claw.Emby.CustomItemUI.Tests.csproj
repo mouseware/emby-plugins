@@ -7,6 +7,6 @@
     <RootNamespace>Claw.Emby.CustomItemUI.Tests</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\..\Api\TrailerMatcher.cs" Link="TrailerMatcher.cs" />
+    <Compile Include="..\..\..\shared\TrailerMatcher.cs" Link="TrailerMatcher.cs" />
   </ItemGroup>
 </Project>

@@ -7,7 +7,8 @@ let P=0,F=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);c?P++:F++;};cons
 const OWNED={
   'tr-silence':{TrailerId:'tr-silence',Id:'mv-silence',Name:'The Silence of the Lambs',Type:'Movie',Year:1991,ImageTag:'img-silence',Match:'imdb'},
   'tr-bambi':{TrailerId:'tr-bambi',Id:'mv-bambi',Name:'Bambi',Type:'Movie',Year:1942,ImageTag:'img-bambi',Match:'tmdb'},
-  'tr-year':{TrailerId:'tr-year',Id:'mv-year',Name:'Only Year',Type:'Movie',Year:2001,ImageTag:'img-year',Match:'title-year'}
+  'tr-year':{TrailerId:'tr-year',Id:'mv-year',Name:'Only Year',Type:'Movie',Year:2001,ImageTag:'img-year',Match:'title-year'},
+  'tr-mi':{TrailerId:'tr-mi',Id:'mv-mi',Name:'Mission Impossible The Final Reckoning',Type:'Movie',Year:2025,ImageTag:'img-mi',Match:'title-year'}
   // tr-unowned and tr-extra have no mapping
 };
 
@@ -137,6 +138,23 @@ window.__boot=function(){
  await p.evaluate(()=>{ window.__mapCalls=0; });
  await p.evaluate(()=>window.__boot());
  ok(await p.evaluate(()=>window.__mapCalls)===0,'cached: no second lookup');
+
+ // camelCase config + ChannelVideoItem (Mission: Impossible - The Final Reckoning)
+ await p.reload(); await sleep(200);
+ await p.evaluate((owned)=>{
+   window.__cfg={enabled:true,replaceOwnedTrailers:true,applyMode:'all'};
+   window.__owned=owned;
+   window.__mapCalls=0;
+   window.__homeItems=[
+     {Id:'tr-mi',Name:'Mission: Impossible - The Final Reckoning',Type:'ChannelVideoItem',ChannelId:'ch-trailers',ProductionYear:2025},
+     {Id:'tr-unowned',Name:'Coming Soon: Unreleased',Type:'trailer',ChannelId:'ch-trailers',ProductionYear:2027}
+   ];
+ }, OWNED);
+ const mi=await p.evaluate(()=>window.__boot());
+ ok(mi[0].Id==='mv-mi' && mi[0].Type==='Movie' && mi[0].ClawReplacedTrailer && mi[0].Name==='Mission Impossible The Final Reckoning','camelCase toggle + ChannelVideoItem: MI Final Reckoning card is the owned movie');
+ ok(mi[1].Id==='tr-unowned' && mi[1].Type==='trailer','lowercase type unowned trailer unchanged');
+ ok((await p.$$eval('.card',a=>a.map(x=>x.getAttribute('href'))))[0]==='#/item?id=mv-mi','MI play/link target is the owned movie');
+ ok((await p.evaluate(()=>window.__mapCalls))>=1,'camelCase on: lookup ran');
 
  fs.mkdirSync(SHOT,{recursive:true});
  await p.screenshot({path:path.join(SHOT,'trailers-replaced.png')});

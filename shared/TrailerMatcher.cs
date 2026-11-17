@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 
-namespace Claw.Emby.CustomItemUI.Api
+namespace Claw.Emby.Shared
 {
     /// <summary>A library movie or series the user owns, used as a swap target for its trailer.</summary>
     public sealed class OwnedTitle
@@ -40,7 +40,8 @@ namespace Claw.Emby.CustomItemUI.Api
 
     /// <summary>
     /// Matches a trailer to a library movie or series. Provider IDs (IMDb, then TMDb) first, then a normalized title + year.
-    /// Pure; unit-tested without Emby types.
+    /// If the trailer has no year, a unique normalized title still matches. Pure; unit-tested without Emby types.
+    /// Shared by Custom Item UI (TrailerMap) and Seerr Requests (owned-library menu).
     /// </summary>
     public sealed class TrailerIndex
     {
@@ -86,6 +87,8 @@ namespace Claw.Emby.CustomItemUI.Api
             }
             var key = TitleYear(t.Name, t.Year);
             if (key != null && _title.TryGetValue(key, out o)) return Hit(t, o, "title-year");
+            o = UniqueTitle(t.Name, t.Year);
+            if (o != null) return Hit(t, o, "title-year");
             return null;
         }
 
@@ -108,6 +111,29 @@ namespace Claw.Emby.CustomItemUI.Api
             return n;
         }
 
+        /// <summary>
+        /// When title+year did not hit: if the trailer has no year, match a unique normalized title.
+        /// Never matches a different year when both sides have a year (avoids remakes).
+        /// </summary>
+        OwnedTitle UniqueTitle(string name, int? year)
+        {
+            var n = NormTitle(name);
+            if (n == null) return null;
+            OwnedTitle found = null;
+            var hits = 0;
+            foreach (var kv in _title)
+            {
+                var pipe = kv.Key.LastIndexOf('|');
+                var tn = pipe >= 0 ? kv.Key.Substring(0, pipe) : kv.Key;
+                if (!string.Equals(tn, n, StringComparison.Ordinal)) continue;
+                if (year != null && year.Value > 0 && kv.Value != null && kv.Value.Year != null && kv.Value.Year.Value > 0 && kv.Value.Year.Value != year.Value)
+                    continue;
+                found = kv.Value;
+                hits++;
+            }
+            return hits == 1 ? found : null;
+        }
+
         private static TrailerMatch Hit(TrailerInfo t, OwnedTitle o, string how) =>
             new TrailerMatch { TrailerId = t.Id, Owned = o, How = how };
 
@@ -118,7 +144,7 @@ namespace Claw.Emby.CustomItemUI.Api
             return s.Length == 0 ? null : s;
         }
 
-        /// <summary>Lower-case letters and digits only, leading "the " moved to the end, trailing (year) stripped.</summary>
+        /// <summary>Lower-case letters and digits only, punctuation (colon, dash, en-dash) folded to spaces, leading "the " moved, trailing (year) stripped.</summary>
         public static string NormTitle(string name)
         {
             if (string.IsNullOrWhiteSpace(name)) return null;

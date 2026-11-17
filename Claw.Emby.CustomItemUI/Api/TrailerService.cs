@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Claw.Emby.Shared;
 using MediaBrowser.Controller.Dto;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
@@ -63,6 +64,21 @@ namespace Claw.Emby.CustomItemUI.Api
         public IRequest Request { get; set; }
         public IDtoService Dto { get; set; }
 
+        ILibraryManager Libraries() { return CustomItemUiServices.Resolve(Library, CustomItemUiServices.Library); }
+        IAuthorizationContext AuthCtx() { return CustomItemUiServices.Resolve(Auth, CustomItemUiServices.Auth); }
+        IDtoService Dtos() { return CustomItemUiServices.Resolve(Dto, CustomItemUiServices.Dto); }
+
+        void Log(string message)
+        {
+            if (string.IsNullOrWhiteSpace(message)) return;
+            try
+            {
+                var logs = CustomItemUiServices.Logs;
+                logs?.GetLogger("CustomItemUI")?.Info(message);
+            }
+            catch { /* optional */ }
+        }
+
         private static readonly object CacheLock = new object();
         private static TrailerIndex _index;
         private static Dictionary<string, TrailerInfo> _trailers;
@@ -72,21 +88,34 @@ namespace Claw.Emby.CustomItemUI.Api
 
         public object Get(GetTrailerMap r)
         {
+            var started = DateTime.UtcNow;
             var ids = (r.Ids ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()).Where(s => s.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(200).ToList();
             var res = new TrailerMapResult();
-            if (ids.Count == 0 || Library == null) return res;
+            var lib = Libraries();
+            if (ids.Count == 0) return res;
+            if (lib == null)
+            {
+                Log("Custom Item UI: TrailerMap skipped, ILibraryManager was not available.");
+                return res;
+            }
             var (ix, trailers, _) = Snapshot();
             User user = null;
-            try { user = Auth != null && Request != null ? Auth.GetAuthorizationInfo(Request)?.User : null; } catch { }
+            try
+            {
+                var auth = AuthCtx();
+                user = auth != null && Request != null ? auth.GetAuthorizationInfo(Request)?.User : null;
+            }
+            catch { }
             foreach (var id in ids)
             {
                 var key = Key(id);
                 if (!trailers.TryGetValue(key, out var t) && !trailers.TryGetValue(id, out t))
-                    t = Describe(Library.GetItemById(ParseId(id)), null);
+                    t = Describe(lib.GetItemById(ParseId(id)), null);
                 var m = ix.Match(t);
                 if (m?.Owned == null) continue;
                 res.Items.Add(ToSwap(m, id, user));
             }
+            Log("Custom Item UI: TrailerMap ids=" + ids.Count + " swapped=" + res.Items.Count + " time=" + (int)(DateTime.UtcNow - started).TotalMilliseconds + "ms.");
             return res;
         }
 
@@ -101,6 +130,12 @@ namespace Claw.Emby.CustomItemUI.Api
             lock (CacheLock)
             {
                 if (_index != null && DateTime.UtcNow - _builtUtc < Ttl) return (_index, _trailers, _stats);
+                if (Libraries() == null)
+                {
+                    Log("Custom Item UI: TrailerStats/Rebuild skipped, ILibraryManager was not available.");
+                    var empty = new TrailerStats();
+                    return (TrailerIndex.Build(Array.Empty<OwnedTitle>()), new Dictionary<string, TrailerInfo>(StringComparer.OrdinalIgnoreCase), empty);
+                }
                 Rebuild();
                 return (_index, _trailers, _stats);
             }
@@ -108,14 +143,15 @@ namespace Claw.Emby.CustomItemUI.Api
 
         private void Rebuild()
         {
-            var movies = Library.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "Movie" }, Recursive = true }) ?? Array.Empty<BaseItem>();
-            var series = Library.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "Series" }, Recursive = true }) ?? Array.Empty<BaseItem>();
+            var lib = Libraries();
+            var movies = lib.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "Movie" }, Recursive = true }) ?? Array.Empty<BaseItem>();
+            var series = lib.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "Series" }, Recursive = true }) ?? Array.Empty<BaseItem>();
             var owned = new List<OwnedTitle>(movies.Length + series.Length);
             foreach (var it in movies) { var o = ToOwned(it, "Movie"); if (o != null) owned.Add(o); }
             foreach (var it in series) { var o = ToOwned(it, "Series"); if (o != null) owned.Add(o); }
             var ix = TrailerIndex.Build(owned);
 
-            var raw = Library.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "Trailer" }, Recursive = true }) ?? Array.Empty<BaseItem>();
+            var raw = lib.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "Trailer" }, Recursive = true }) ?? Array.Empty<BaseItem>();
             var map = new Dictionary<string, TrailerInfo>(raw.Length, StringComparer.OrdinalIgnoreCase);
             var list = new List<TrailerInfo>(raw.Length);
             foreach (var it in raw)
@@ -187,10 +223,11 @@ namespace Claw.Emby.CustomItemUI.Api
             double? aspect = o.PrimaryImageAspectRatio;
             try
             {
-                var item = Library.GetItemById(ParseId(o.Id));
-                if (item != null && Dto != null)
+                var item = Libraries().GetItemById(ParseId(o.Id));
+                var dtoSvc = Dtos();
+                if (item != null && dtoSvc != null)
                 {
-                    var dto = Dto.GetBaseItemDto(item, new DtoOptions(false), user);
+                    var dto = dtoSvc.GetBaseItemDto(item, new DtoOptions(false), user);
                     if (dto != null)
                     {
                         if (dto.ImageTags != null && dto.ImageTags.TryGetValue(ImageType.Primary, out var t) && !string.IsNullOrEmpty(t)) tag = t;

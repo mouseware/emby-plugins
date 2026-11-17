@@ -2,6 +2,9 @@ using System;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
+using MediaBrowser.Controller.Dto;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Net;
 using MediaBrowser.Controller.Plugins;
 using MediaBrowser.Model.Logging;
 
@@ -12,9 +15,14 @@ namespace Claw.Emby.CustomItemUI
         public const string ScriptFileName = "claw-custom-item-ui.js";
         private readonly ILogger _logger;
 
-        public InjectEntryPoint(ILogManager logManager)
+        // SimpleInjector (Emby 4.10) requires exactly one public constructor.
+        public InjectEntryPoint(ILogManager logManager, ILibraryManager library, IAuthorizationContext auth, IDtoService dto)
         {
-            _logger = logManager.GetLogger("CustomItemUI");
+            if (logManager != null) CustomItemUiServices.Logs = logManager;
+            if (library != null) CustomItemUiServices.Library = library;
+            if (auth != null) CustomItemUiServices.Auth = auth;
+            if (dto != null) CustomItemUiServices.Dto = dto;
+            _logger = logManager != null ? logManager.GetLogger("CustomItemUI") : null;
         }
 
         public void Run()
