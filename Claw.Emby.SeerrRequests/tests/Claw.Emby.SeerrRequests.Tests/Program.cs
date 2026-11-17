@@ -5,6 +5,7 @@ using System.Linq;
 using Claw.Emby.SeerrRequests;
 using Claw.Emby.SeerrRequests.Core;
 using Claw.Emby.SeerrRequests.Tests;
+using Claw.Emby.Shared;
 
 class Program
 {
@@ -147,6 +148,14 @@ class Program
         Ok(!Eligibility.MenuVisible(cfg, Trailer(), "u1", "Alex", false), "menu hidden when the plugin is off");
         Ok(Eligibility.UnmatchedMessage.IndexOf("never sent as the Seerr admin", StringComparison.OrdinalIgnoreCase) >= 0, "unmatched message mentions no admin fallback");
 Ok(Eligibility.NotConfiguredMessage.IndexOf("isn't set up yet", StringComparison.OrdinalIgnoreCase) >= 0, "not-configured message is clear");
+
+        var miOwned = new OwnedTitle { Id = "m-mi", Name = "Mission Impossible The Final Reckoning", Type = "Movie", Year = 2025, Imdb = "tt9603212", Tmdb = "575265" };
+        var miIx = TrailerIndex.Build(new[] { miOwned });
+        var miTrailer = LibraryOwnership.FromItem(new RequestItem { Id = "t-mi", Name = "Mission: Impossible - The Final Reckoning", Type = "ChannelVideoItem", ChannelId = "ch-trailers", Year = 2025 });
+        var miHit = miIx.Match(miTrailer);
+        Ok(miHit != null && miHit.Owned.Id == "m-mi" && miHit.How == "title-year", "Seerr uses the shared matcher: MI Final Reckoning trailer maps to the owned movie");
+        Ok(LibraryOwnership.MenuName == "In your library" && LibraryOwnership.PlayName("Movie") == "Play movie", "owned-trailer menu labels");
+        Ok(LibraryOwnership.InLibraryMessage.IndexOf("already in your library", StringComparison.OrdinalIgnoreCase) >= 0, "in-library message is clear");
     }
 
     static void Match()

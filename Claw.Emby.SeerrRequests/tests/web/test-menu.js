@@ -6,7 +6,7 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); c ? P++ : F++; 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const ROOT = process.env.NEW || path.resolve(__dirname, "../..");
 
-const inject = fs.readFileSync(path.join(ROOT, "Inject/claw-seerr-requests.js"), "utf8").replace(/__PLUGIN_VERSION__/g, "1.0.5.0");
+const inject = fs.readFileSync(path.join(ROOT, "Inject/claw-seerr-requests.js"), "utf8").replace(/__PLUGIN_VERSION__/g, "1.0.6.0");
 
 const statuses = {
   trailerOwned: { Title: "The Sample Club", Year: 1999, MediaType: "movie", Status: "Available", CanRequest: false, Visible: true, Message: "This title is already available in Seerr.", Seasons: [] },
@@ -18,7 +18,8 @@ const statuses = {
     { SeasonNumber: 2, Name: "Season 2", Status: "None", CanRequest: true },
     { SeasonNumber: 3, Name: "Season 3", Status: "Pending", CanRequest: false }
   ]},
-  unconfigured: { Title: "Blade Sample", Year: 1982, MediaType: "movie", Status: "None", CanRequest: false, Visible: true, Message: "Seerr isn't set up yet. An administrator needs to set the Seerr URL and API key under Seerr Requests \u2192 Settings.", Seasons: [] }
+  unconfigured: { Title: "Blade Sample", Year: 1982, MediaType: "movie", Status: "None", CanRequest: false, Visible: true, Message: "Seerr isn't set up yet. An administrator needs to set the Seerr URL and API key under Seerr Requests \u2192 Settings.", Seasons: [] },
+  ownedTrailer: { Title: "Mission Impossible The Final Reckoning", Year: 2025, MediaType: "movie", Status: "Available", CanRequest: false, Visible: true, InLibrary: true, OwnedItemId: "mv-mi", OwnedName: "Mission Impossible The Final Reckoning", OwnedType: "Movie", Message: "This title is already in your library.", Seasons: [] }
 };
 
 const html = `<!doctype html>
@@ -40,7 +41,7 @@ window.__posted = [];
 window.ApiClient = {
   getUrl: function(p,q){ var u="/emby/"+p; if(q){ u+="?"+Object.keys(q).map(function(k){return k+"="+encodeURIComponent(q[k]);}).join("&"); } return u; },
   getJSON: function(u){
-    if (u.indexOf("Info")>=0) return Promise.resolve({ Enabled:true, CanRequest:true, Version:"1.0.5.0", MenuName:"Request this now" });
+    if (u.indexOf("Info")>=0) return Promise.resolve({ Enabled:true, CanRequest:true, Version:"1.0.6.0", MenuName:"Request this now" });
     var title = (u.match(/Id=([^&]+)/)||[])[1] || "";
     title = decodeURIComponent(title);
     var map = window.__statusMap || {};
@@ -77,7 +78,7 @@ fs.writeFileSync(file, html);
   const person = { Id: "p1", Name: "Someone", Type: "Person" };
   const series = { Id: "s1", Name: "Chemistry Set", Type: "Series", LocationType: "Virtual" };
 
-  ok(await p.evaluate(() => !!(window.__clawSeerrRequests && window.__clawSeerrRequests.version === "1.0.5.0")), "inject loaded with plugin version");
+  ok(await p.evaluate(() => !!(window.__clawSeerrRequests && window.__clawSeerrRequests.version === "1.0.6.0")), "inject loaded with plugin version");
   const c1 = await cmds(trailer);
   ok(c1.length === 1 && c1[0].name === "Request this now" && c1[0].id === "claw-seerr-request", "trailer shows Request this now");
   const c2 = await cmds(owned);
@@ -92,6 +93,24 @@ fs.writeFileSync(file, html);
   ok((await cmds(channelTrailer)).length === 1, "channel trailer (ChannelVideoItem, YouTube path) shows Request this now");
   const lowerTrailer = { Id: "t-lower", Name: "Laws of Man", type: "trailer", ChannelId: "chan-trailers" };
   ok((await cmds(lowerTrailer)).length === 1, "lowercase type trailer shows Request this now");
+  const ownedMi = { Id: "t-mi", Name: "Mission: Impossible - The Final Reckoning", Type: "ChannelVideoItem", ChannelId: "chan-trailers", Year: 2025 };
+  await p.evaluate((st) => { window.__clawSeerrRequests.noteStatus("t-mi", st); }, statuses.ownedTrailer);
+  const cOwned = await cmds(ownedMi);
+  ok(cOwned.length === 1 && cOwned[0].name === "In your library" && cOwned[0].id === "claw-seerr-play-owned", "owned channel trailer shows In your library, not Request this now");
+  await p.evaluate((st) => {
+    window.__statusMap["t-mi"] = st;
+    return window.__clawSeerrRequests.renderDialog(Object.assign({ _itemId: "t-mi" }, st));
+  }, statuses.ownedTrailer);
+  await sleep(150);
+  ok(await p.$eval(".claw-sr-dlg h3", e => e.textContent) === "In your library", "owned dialog title is In your library");
+  ok(await p.$eval(".claw-sr-pill", e => e.textContent) === "Available", "owned dialog still shows Seerr Available status");
+  ok((await p.$eval(".claw-sr-msg", e => e.textContent)).indexOf("already in your library") >= 0, "owned dialog says the title is in the library");
+  ok(await p.$eval(".claw-sr-play", e => e.textContent) === "Play movie", "owned dialog has a Play movie button");
+  ok(await p.evaluate(() => !document.querySelector(".claw-sr-send")), "owned dialog has no Request button");
+  await p.evaluate(() => { window.__hashes = []; const orig = window.location; /* can't replace location easily */ });
+  await p.$eval(".claw-sr-play", e => e.click());
+  ok(await p.evaluate(() => (location.hash || "").indexOf("id=mv-mi") >= 0 || !document.querySelector(".claw-sr-dlg")), "Play movie goes to the owned item (hash or dialog closed)");
+  await p.evaluate(() => { const m = document.querySelector(".claw-sr-modal"); if (m) m.remove(); });
 
   await p.evaluate(() => {
     window.__clawSeerrRequests.state.enabled = false;

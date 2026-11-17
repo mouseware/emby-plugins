@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Claw.Emby.SeerrRequests;
 using Claw.Emby.SeerrRequests.Core;
+using Claw.Emby.Shared;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
@@ -97,6 +98,13 @@ namespace Claw.Emby.SeerrRequests.Api
         public string How { get; set; }
         public List<SeerrSeasonInfo> Seasons { get; set; }
         public int? SuggestedSeason { get; set; }
+        public bool InLibrary { get; set; }
+        public string OwnedItemId { get; set; }
+        public string OwnedName { get; set; }
+        public string OwnedType { get; set; }
+        public int? OwnedYear { get; set; }
+        public string OwnedServerId { get; set; }
+        public string LibraryMatch { get; set; }
     }
 
     public class RequestResultDto
@@ -611,11 +619,15 @@ namespace Claw.Emby.SeerrRequests.Api
                 return Hide(dto, Eligibility.NotEligibleMessage);
             if (!Eligibility.LibraryAllowed(cfg, item))
                 return Hide(dto, Eligibility.LibraryMessage);
+
+            var owned = FindOwned(item);
+            if (owned != null) ApplyOwned(dto, owned);
+
             if (!IsConfigured(cfg))
             {
                 dto.Visible = true;
                 dto.CanRequest = false;
-                dto.Message = Eligibility.NotConfiguredMessage;
+                dto.Message = dto.InLibrary ? LibraryOwnership.InLibraryMessage : Eligibility.NotConfiguredMessage;
                 return dto;
             }
 
@@ -623,7 +635,7 @@ namespace Claw.Emby.SeerrRequests.Api
             var client = MakeClient(cfg);
             var users = SafeUsers(client);
             var match = UserMatcher.Match(cfg, userId, userName, users);
-            if (!match.Matched)
+            if (!match.Matched && !dto.InLibrary)
             {
                 dto.CanRequest = false;
                 dto.Message = match.Message ?? Eligibility.UnmatchedMessage;
@@ -644,6 +656,12 @@ namespace Claw.Emby.SeerrRequests.Api
             {
                 dto.Status = DisplayStatus.None;
                 dto.CanRequest = Eligibility.HasProviderId(item) || !string.IsNullOrWhiteSpace(item.Name);
+                if (dto.InLibrary)
+                {
+                    dto.CanRequest = false;
+                    dto.Message = LibraryOwnership.InLibraryMessage;
+                    return dto;
+                }
                 if (!dto.CanRequest) dto.Message = Eligibility.NoIdMessage;
                 else if (!TryInt(dto.TmdbId, out _))
                     dto.Message = "Seerr did not find this title. You can still try, or add a TMDb id on the item.";
@@ -662,6 +680,12 @@ namespace Claw.Emby.SeerrRequests.Api
             var suggested = new List<int>();
             if (dto.SuggestedSeason != null) suggested.Add(dto.SuggestedSeason.Value);
             dto.CanRequest = StatusMapper.CanRequest(dto.Status, isTv, dto.Seasons, isTv && suggested.Count == 0, suggested);
+            if (dto.InLibrary)
+            {
+                dto.CanRequest = false;
+                dto.Message = LibraryOwnership.InLibraryMessage;
+                return dto;
+            }
             if (!dto.CanRequest)
             {
                 if (dto.Status == DisplayStatus.Available) dto.Message = "This title is already available in Seerr.";
@@ -671,6 +695,79 @@ namespace Claw.Emby.SeerrRequests.Api
                 else if (dto.Status == DisplayStatus.Partial) dto.Message = "Every season is already requested or available.";
             }
             return dto;
+        }
+
+        static readonly object OwnedLock = new object();
+        static TrailerIndex _ownedIndex;
+        static DateTime _ownedBuiltUtc = DateTime.MinValue;
+        static readonly TimeSpan OwnedTtl = TimeSpan.FromMinutes(10);
+
+        TrailerMatch FindOwned(RequestItem item)
+        {
+            if (!Eligibility.IsTrailer(item)) return null;
+            var lib = Libraries();
+            if (lib == null) return null;
+            var info = LibraryOwnership.FromItem(item);
+            if (info == null) return null;
+            try
+            {
+                var ix = OwnedSnapshot(lib);
+                return ix != null ? ix.Match(info) : null;
+            }
+            catch (Exception ex)
+            {
+                Info("Seerr Requests: library ownership lookup failed: " + ex.Message);
+                return null;
+            }
+        }
+
+        static void ApplyOwned(ItemStatusDto dto, TrailerMatch m)
+        {
+            if (dto == null || m == null || m.Owned == null) return;
+            var o = m.Owned;
+            dto.InLibrary = true;
+            dto.OwnedItemId = o.Id;
+            dto.OwnedName = o.Name;
+            dto.OwnedType = o.Type;
+            dto.OwnedYear = o.Year;
+            dto.OwnedServerId = o.ServerId;
+            dto.LibraryMatch = m.How;
+            dto.CanRequest = false;
+            dto.Message = LibraryOwnership.InLibraryMessage;
+            if (!string.IsNullOrWhiteSpace(o.Name)) dto.Title = o.Name;
+            if (o.Year != null) dto.Year = o.Year;
+        }
+
+        TrailerIndex OwnedSnapshot(ILibraryManager lib)
+        {
+            lock (OwnedLock)
+            {
+                if (_ownedIndex != null && DateTime.UtcNow - _ownedBuiltUtc < OwnedTtl) return _ownedIndex;
+                var movies = lib.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "Movie" }, Recursive = true }) ?? Array.Empty<BaseItem>();
+                var series = lib.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "Series" }, Recursive = true }) ?? Array.Empty<BaseItem>();
+                var owned = new List<OwnedTitle>(movies.Length + series.Length);
+                foreach (var it in movies) { var o = ToOwnedTitle(it, "Movie"); if (o != null) owned.Add(o); }
+                foreach (var it in series) { var o = ToOwnedTitle(it, "Series"); if (o != null) owned.Add(o); }
+                _ownedIndex = TrailerIndex.Build(owned);
+                _ownedBuiltUtc = DateTime.UtcNow;
+                Info("Seerr Requests: library ownership index built, " + owned.Count + " titles.");
+                return _ownedIndex;
+            }
+        }
+
+        static OwnedTitle ToOwnedTitle(BaseItem it, string type)
+        {
+            if (it == null) return null;
+            int? year = it.ProductionYear > 0 ? it.ProductionYear : (int?)null;
+            return new OwnedTitle
+            {
+                Id = it.Id.ToString("D"),
+                Name = it.Name,
+                Type = type,
+                Year = year,
+                Imdb = it.GetProviderId(MetadataProviders.Imdb) ?? it.GetProviderId("Imdb"),
+                Tmdb = it.GetProviderId(MetadataProviders.Tmdb) ?? it.GetProviderId("Tmdb")
+            };
         }
 
         static ItemStatusDto Hide(ItemStatusDto dto, string message)

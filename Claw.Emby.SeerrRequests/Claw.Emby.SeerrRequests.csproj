@@ -6,9 +6,9 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <Version>1.0.5</Version>
-    <AssemblyVersion>1.0.5.0</AssemblyVersion>
-    <FileVersion>1.0.5.0</FileVersion>
+    <Version>1.0.6</Version>
+    <AssemblyVersion>1.0.6.0</AssemblyVersion>
+    <FileVersion>1.0.6.0</FileVersion>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
   </PropertyGroup>
@@ -36,6 +36,7 @@
     <EmbeddedResource Include="Images\thumb.png" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\shared\TrailerMatcher.cs" Link="Core\TrailerMatcher.cs" />
     <Compile Remove="tests\**" />
     <EmbeddedResource Remove="tests\**" />
     <None Include="tests\**" />

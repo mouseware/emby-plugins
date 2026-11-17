@@ -17,6 +17,8 @@
     <Compile Include="..\..\Core\SeerrClient.cs" Link="SeerrClient.cs" />
     <Compile Include="..\..\Core\IndexHtmlPatcher.cs" Link="IndexHtmlPatcher.cs" />
     <Compile Include="..\..\Core\ServiceInjection.cs" Link="ServiceInjection.cs" />
+    <Compile Include="..\..\Core\LibraryOwnership.cs" Link="LibraryOwnership.cs" />
+    <Compile Include="..\..\..\shared\TrailerMatcher.cs" Link="TrailerMatcher.cs" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="MediaBrowser.Model">

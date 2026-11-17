@@ -6,8 +6,10 @@
   if (window.__clawSeerrRequests) return;
 
   var CMD = "claw-seerr-request";
+  var PLAY_CMD = "claw-seerr-play-owned";
   var WAIT_MS = 500, WAIT_MAX = 240;
   var state = { enabled: true, canRequest: true, infoAt: 0, registered: false };
+  var ownedMem = {};
 
   function api() { return window.ApiClient || null; }
   function unwrap(m) { return m && m.__esModule && ("default" in m) ? m["default"] : m; }
@@ -125,15 +127,47 @@
     return nums.join(",");
   }
 
+  function inLibrary(status) {
+    return !!(status && (status.InLibrary || status.inLibrary) && (status.OwnedItemId || status.ownedItemId));
+  }
+  function ownedId(status) { return status ? (status.OwnedItemId || status.ownedItemId) : null; }
+  function ownedType(status) { return status ? (status.OwnedType || status.ownedType || "Movie") : "Movie"; }
+  function playLabel(status) {
+    return /^series$/i.test(ownedType(status)) ? "Play series" : "Play movie";
+  }
+  function noteStatus(id, status) {
+    if (id) ownedMem[id] = status || null;
+  }
+  function goToOwned(status) {
+    var id = ownedId(status);
+    if (!id) return;
+    closeModal();
+    var item = { Id: id, Type: ownedType(status), ServerId: status.OwnedServerId || status.ownedServerId };
+    try {
+      if (window.Emby && window.Emby.Page && typeof window.Emby.Page.showItem === "function") {
+        window.Emby.Page.showItem(item);
+        return;
+      }
+    } catch (e) { /* fall through */ }
+    var hash = "#/item?id=" + encodeURIComponent(id);
+    if (window.location) window.location.hash = hash;
+  }
+  function prefetchOwned(item) {
+    if (!item || !item.Id || !isTrailer(item) || Object.prototype.hasOwnProperty.call(ownedMem, item.Id) || !api()) return;
+    getJSON("ItemStatus", { Id: item.Id }).then(function (st) { noteStatus(item.Id, st); }, function () { noteStatus(item.Id, null); });
+  }
+
   function renderDialog(status) {
     css();
     closeModal();
+    var owned = inLibrary(status);
+    var heading = owned ? "In your library" : "Request this now";
     var title = (status.Title || "This title") + (status.Year ? " (" + status.Year + ")" : "");
     var st = status.Status && status.Status !== "None" ? status.Status : "";
-    var html = '<div class="claw-sr-dlg" role="dialog" aria-label="Request this now"><h3>Request this now</h3>' +
+    var html = '<div class="claw-sr-dlg" role="dialog" aria-label="' + heading + '"><h3>' + heading + '</h3>' +
       '<div class="sub">' + esc(title) + (st ? ' <span class="claw-sr-pill ' + pillClass(st) + '">' + esc(st) + "</span>" : "") + "</div>";
-    if (status.Message) html += '<div class="claw-sr-msg ' + (status.CanRequest ? "" : "err") + '">' + esc(status.Message) + "</div>";
-    if (status.MediaType === "tv" && status.Seasons && status.Seasons.length) {
+    if (status.Message) html += '<div class="claw-sr-msg ' + (status.CanRequest && !owned ? "" : (owned ? "" : "err")) + '">' + esc(status.Message) + "</div>";
+    if (!owned && status.MediaType === "tv" && status.Seasons && status.Seasons.length) {
       var suggest = status.SuggestedSeason;
       html += '<div class="claw-sr-mode">' +
         '<label><input type="radio" name="claw-sr-mode" value="all"' + (!suggest ? " checked" : "") + " /> All seasons</label>" +
@@ -149,8 +183,10 @@
       });
       html += "</div>";
     }
-    html += '<div class="claw-sr-btns"><button type="button" class="claw-sr-btn claw-sr-cancel">Cancel</button>' +
-      '<button type="button" class="claw-sr-btn pri claw-sr-send"' + (status.CanRequest ? "" : " disabled") + ">Request</button></div></div>";
+    html += '<div class="claw-sr-btns"><button type="button" class="claw-sr-btn claw-sr-cancel">Cancel</button>';
+    if (owned) html += '<button type="button" class="claw-sr-btn pri claw-sr-play">' + esc(playLabel(status)) + "</button>";
+    else html += '<button type="button" class="claw-sr-btn pri claw-sr-send"' + (status.CanRequest ? "" : " disabled") + ">Request</button>";
+    html += "</div></div>";
     var modal = document.createElement("div");
     modal.className = "claw-sr-modal";
     modal.innerHTML = html;
@@ -165,7 +201,10 @@
     setMode();
     dlg.querySelector(".claw-sr-cancel").addEventListener("click", closeModal);
     modal.addEventListener("click", function (e) { if (e.target === modal) closeModal(); });
-    dlg.querySelector(".claw-sr-send").addEventListener("click", function () {
+    var playBtn = dlg.querySelector(".claw-sr-play");
+    if (playBtn) playBtn.addEventListener("click", function () { goToOwned(status); });
+    var sendBtn = dlg.querySelector(".claw-sr-send");
+    if (sendBtn) sendBtn.addEventListener("click", function () {
       if (!status.CanRequest) return;
       var btn = dlg.querySelector(".claw-sr-send");
       btn.disabled = true;
@@ -194,8 +233,9 @@
     return getJSON("ItemStatus", { Id: item.Id }).then(function (st) {
       st = st || {};
       st._itemId = item.Id;
+      noteStatus(item.Id, st);
       renderDialog(st);
-      return { command: CMD, status: st };
+      return { command: inLibrary(st) ? PLAY_CMD : CMD, status: st };
     }, function (err) {
       return errorText(err).then(function (t) {
         renderDialog({ Title: item.Name, CanRequest: false, Message: t, _itemId: item.Id });
@@ -209,13 +249,21 @@
       options = options || {};
       var items = options.items || (options.item ? [options.item] : []);
       loadInfo(false);
-      if (!state.enabled || !state.canRequest || !items.length) return [];
-      for (var i = 0; i < items.length; i++) if (!itemEligible(items[i])) return [];
+      if (!state.enabled || !items.length) return [];
+      for (var i = 0; i < items.length; i++) prefetchOwned(items[i]);
+      var allOwned = true;
+      for (var j = 0; j < items.length; j++) {
+        var st = ownedMem[items[j].Id];
+        if (!(st && inLibrary(st))) { allOwned = false; break; }
+      }
+      if (allOwned) return [{ name: "In your library", id: PLAY_CMD, icon: "play_arrow" }];
+      if (!state.canRequest) return [];
+      for (var k = 0; k < items.length; k++) if (!itemEligible(items[k])) return [];
       return [{ name: "Request this now", id: CMD, icon: "add_to_queue" }];
     },
     executeCommand: function (command, items) {
       var id = command && typeof command === "object" ? (command.id || command.Id) : command;
-      if (id !== CMD) return Promise.reject("nocommands");
+      if (id !== CMD && id !== PLAY_CMD) return Promise.reject("nocommands");
       if (items && items.length == null && (items.Id || items.id)) items = [items];
       return openRequest(items).then(null, function (err) {
         return errorText(err).then(function (t) {
@@ -257,8 +305,12 @@
   window.__clawSeerrRequests = {
     version: "__PLUGIN_VERSION__",
     command: CMD,
+    playCommand: PLAY_CMD,
     source: source,
     state: state,
+    noteStatus: noteStatus,
+    inLibrary: inLibrary,
+    goToOwned: goToOwned,
     itemEligible: itemEligible,
     isTrailer: isTrailer,
     isUnownedMovieOrShow: isUnownedMovieOrShow,
