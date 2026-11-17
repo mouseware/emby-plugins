@@ -345,28 +345,36 @@ namespace Claw.Emby.SeerrRequests.Api
         {
             var cfg = Config();
             var dto = new PeopleDto();
-            foreach (var u in ListEmbyUsers())
+            string listErr;
+            var emby = ListEmbyUsers(out listErr);
+            foreach (var u in emby)
             {
                 dto.EmbyUsers.Add(new EmbyUserRow
                 {
-                    Id = u.Id.ToString(),
+                    Id = UserIdOf(u),
                     Name = u.Name,
                     IsAdmin = IsAdmin(u)
                 });
             }
+            if (dto.EmbyUsers.Count == 0 && !string.IsNullOrWhiteSpace(listErr))
+                dto.Error = listErr;
+
             if (!IsConfigured(cfg))
             {
-                dto.Error = Eligibility.NotConfiguredMessage;
+                if (string.IsNullOrWhiteSpace(dto.Error))
+                    dto.Error = Eligibility.NotConfiguredMessage;
+                Info("People: " + dto.EmbyUsers.Count + " Emby users (Seerr is not configured).");
                 return dto;
             }
             try
             {
                 var client = MakeClient(cfg);
-                dto.SeerrUsers = client.ListUsers();
+                dto.SeerrUsers = client.ListUsers() ?? new List<SeerrUserInfo>();
             }
             catch (Exception ex)
             {
-                dto.Error = ApiKeyGuard.Sanitize(ex.Message, cfg.ApiKey);
+                var msg = ApiKeyGuard.Sanitize(ex.Message, cfg.ApiKey);
+                dto.Error = string.IsNullOrWhiteSpace(dto.Error) ? msg : (dto.Error + " " + msg);
             }
             foreach (var row in dto.EmbyUsers)
             {
@@ -376,6 +384,7 @@ namespace Claw.Emby.SeerrRequests.Api
                 row.SeerrUserName = m.SeerrUserName;
                 row.How = m.How;
             }
+            Info("People: " + dto.EmbyUsers.Count + " Emby users, " + dto.SeerrUsers.Count + " Seerr users.");
             return dto;
         }
 
@@ -452,31 +461,86 @@ namespace Claw.Emby.SeerrRequests.Api
 
         List<User> ListEmbyUsers()
         {
+            string ignored;
+            return ListEmbyUsers(out ignored);
+        }
+
+        List<User> ListEmbyUsers(out string error)
+        {
             var list = new List<User>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var errors = new List<string>();
             void Take(IEnumerable<User> users)
             {
                 if (users == null) return;
                 foreach (var u in users)
                 {
                     if (u == null) continue;
-                    var id = u.Id.ToString();
+                    var id = UserIdOf(u);
                     if (string.IsNullOrEmpty(id) || !seen.Add(id)) continue;
                     list.Add(u);
                 }
             }
+            void TryTake(string label, Action act)
+            {
+                try { act(); }
+                catch (Exception ex)
+                {
+                    errors.Add(label + ": " + ex.GetType().Name);
+                }
+            }
+
+            if (UserManager == null)
+                errors.Add("UserManager was not available.");
 
             if (UserManager != null)
             {
-                try { Take(UserManager.GetUserList(new UserQuery())); } catch { /* fall back */ }
-                // Hidden-from-login admins are easy to miss if the default query omits IsHidden.
-                try { Take(UserManager.GetUserList(new UserQuery { IsHidden = true })); } catch { /* optional */ }
-                try { Take(UserManager.Users); } catch { /* obsolete path */ }
+                TryTake("GetUserList", () => Take(UserManager.GetUserList(new UserQuery())));
+                TryTake("GetUserList hidden", () => Take(UserManager.GetUserList(new UserQuery { IsHidden = true })));
+                TryTake("GetUsers", () =>
+                {
+                    var qr = UserManager.GetUsers(new UserQuery());
+                    if (qr != null) Take(qr.Items);
+                });
+                TryTake("GetUserIdList", () =>
+                {
+                    var ids = UserManager.GetUserIdList(new UserQuery());
+                    if (ids == null) return;
+                    foreach (var id in ids)
+                        Take(new[] { UserManager.GetUserById(id) });
+                });
+                TryTake("Users", () => Take(UserManager.Users));
             }
-            try { Take(new[] { CurrentUser() }); } catch { /* optional */ }
+            TryTake("CurrentUser", () =>
+            {
+                var u = CurrentUser();
+                if (u != null) { Take(new[] { u }); return; }
+                var info = Auth != null && Request != null ? Auth.GetAuthorizationInfo(Request) : null;
+                if (info == null || UserManager == null) return;
+                if (info.User != null) { Take(new[] { info.User }); return; }
+                if (info.UserId != 0)
+                    Take(new[] { UserManager.GetUserById(info.UserId) });
+            });
 
             list.Sort((a, b) => string.Compare(a != null ? a.Name : null, b != null ? b.Name : null, StringComparison.OrdinalIgnoreCase));
+            error = list.Count > 0 || errors.Count == 0
+                ? null
+                : ("Could not list Emby users (" + string.Join("; ", errors) + ").");
             return list;
+        }
+
+        static string UserIdOf(User u)
+        {
+            if (u == null) return null;
+            if (u.Id != Guid.Empty) return u.Id.ToString();
+            if (!string.IsNullOrWhiteSpace(u.IdString)) return u.IdString;
+            return u.InternalId != 0 ? u.InternalId.ToString() : null;
+        }
+
+        void Info(string message)
+        {
+            if (string.IsNullOrWhiteSpace(message)) return;
+            try { var log = Logger(); if (log != null) log.Info(message); } catch { /* optional */ }
         }
 
         ItemStatusDto BuildStatus(PluginConfiguration cfg, User user, RequestItem item)

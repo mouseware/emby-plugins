@@ -128,6 +128,104 @@ define([], function () {
     return '<span class="sr-pill ' + cls + '">' + esc(s || "—") + "</span>";
   }
 
+
+  function has(obj, k) { return !!obj && Object.prototype.hasOwnProperty.call(obj, k) && obj[k] != null; }
+  function val(obj) {
+    if (!obj) return undefined;
+    var i, k, keys, want;
+    for (i = 1; i < arguments.length; i++) { if (has(obj, arguments[i])) return obj[arguments[i]]; }
+    keys = Object.keys(obj);
+    for (i = 1; i < arguments.length; i++) {
+      want = String(arguments[i]).toLowerCase();
+      for (k = 0; k < keys.length; k++) {
+        if (keys[k].toLowerCase() === want && obj[keys[k]] != null) return obj[keys[k]];
+      }
+    }
+    return undefined;
+  }
+  function arr(obj) {
+    var names = [];
+    for (var i = 1; i < arguments.length; i++) names.push(arguments[i]);
+    var v = val.apply(null, [obj].concat(names));
+    return Array.isArray(v) ? v : [];
+  }
+  function normalizePeople(p) {
+    p = p || {};
+    return {
+      EmbyUsers: arr(p, "EmbyUsers", "embyUsers").map(normalizeEmbyUser),
+      SeerrUsers: arr(p, "SeerrUsers", "seerrUsers").map(normalizeSeerrUser),
+      Error: val(p, "Error", "error") || ""
+    };
+  }
+  function normalizeEmbyUser(u) {
+    if (!u) return { Id: "", Name: "" };
+    return {
+      Id: val(u, "Id", "id") || "",
+      Name: val(u, "Name", "name") || "",
+      IsAdmin: !!val(u, "IsAdmin", "isAdmin"),
+      SeerrUserId: val(u, "SeerrUserId", "seerrUserId") || "",
+      SeerrUserName: val(u, "SeerrUserName", "seerrUserName") || "",
+      How: val(u, "How", "how") || ""
+    };
+  }
+  function normalizeSeerrUser(u) {
+    if (!u) return { Id: "" };
+    return {
+      Id: String(val(u, "Id", "id") || ""),
+      DisplayName: val(u, "DisplayName", "displayName") || "",
+      JellyfinUsername: val(u, "JellyfinUsername", "jellyfinUsername") || "",
+      Username: val(u, "Username", "username") || "",
+      Email: val(u, "Email", "email") || "",
+      IsAdmin: !!val(u, "IsAdmin", "isAdmin")
+    };
+  }
+  function normalizeCfg(c) {
+    c = c || {};
+    return {
+      Enabled: val(c, "Enabled", "enabled") !== false,
+      SeerrUrl: val(c, "SeerrUrl", "seerrUrl") || "",
+      ApiKey: val(c, "ApiKey", "apiKey") || "",
+      ApiKeySet: !!val(c, "ApiKeySet", "apiKeySet"),
+      VisibilityMode: val(c, "VisibilityMode", "visibilityMode") || "all",
+      AllowedUserIds: arr(c, "AllowedUserIds", "allowedUserIds"),
+      AllowedUserNames: arr(c, "AllowedUserNames", "allowedUserNames"),
+      AllowedLibraryIds: arr(c, "AllowedLibraryIds", "allowedLibraryIds"),
+      UserMaps: arr(c, "UserMaps", "userMaps"),
+      Version: val(c, "Version", "version") || "",
+      Script: val(c, "Script", "script") || ""
+    };
+  }
+  function normalizeLibs(dto) {
+    return arr(dto, "Items", "items").map(function (lib) {
+      if (!lib) return lib;
+      return { Id: val(lib, "Id", "id") || "", Name: val(lib, "Name", "name") || "", Type: val(lib, "Type", "type") || "" };
+    });
+  }
+  function normalizeActivity(dto) {
+    return arr(dto, "Items", "items").map(function (a) {
+      if (!a) return a;
+      return {
+        WhenUtc: val(a, "WhenUtc", "whenUtc"),
+        EmbyUserName: val(a, "EmbyUserName", "embyUserName") || "",
+        EmbyUserId: val(a, "EmbyUserId", "embyUserId") || "",
+        SeerrUserName: val(a, "SeerrUserName", "seerrUserName") || "",
+        SeerrUserId: val(a, "SeerrUserId", "seerrUserId") || "",
+        Title: val(a, "Title", "title") || "",
+        Year: val(a, "Year", "year"),
+        MediaType: val(a, "MediaType", "mediaType") || "",
+        Seasons: val(a, "Seasons", "seasons") || "",
+        Result: val(a, "Result", "result") || "",
+        Detail: val(a, "Detail", "detail") || ""
+      };
+    });
+  }
+  function howLabel(how) {
+    if (how === "manual") return "Manual override";
+    if (how === "auto" || how === "auto-id") return "Auto-matched (Emby/Jellyfin id)";
+    if (how === "auto-name") return "Auto-matched (username)";
+    if (how === "auto-email") return "Auto-matched (email)";
+    return "Unmatched";
+  }
   function View(view) {
     var S = { cfg: null, people: null, libs: [], activity: [], tab: "settings" };
     var q = function (s) { return view.querySelector(s); };
@@ -148,7 +246,7 @@ define([], function () {
     }
 
     function applyCfg(c) {
-      S.cfg = c || {};
+      S.cfg = normalizeCfg(c);
       q("#srEnabled").checked = S.cfg.Enabled !== false;
       q("#srUrl").value = S.cfg.SeerrUrl || "http://192.168.1.237:5055";
       q("#srKey").value = S.cfg.ApiKey || "";
@@ -239,7 +337,7 @@ define([], function () {
       else showMsg("#srPeopleMsg", "", "");
       if (!people.length) { body.innerHTML = '<tr><td colspan="3" class="sr-empty">No Emby users loaded.</td></tr>'; return; }
       body.innerHTML = people.map(function (u) {
-        var how = u.How === "manual" ? "Manual override" : u.How === "auto" ? "Auto (Emby/Jellyfin id)" : "Unmatched";
+        var how = howLabel(u.How);
         return "<tr data-emby=\"" + esc(u.Id) + "\" data-name=\"" + esc(u.Name) + "\"><td>" + esc(u.Name) + (u.IsAdmin ? " <span class=\"sr-pill\">admin</span>" : "") + "</td><td><select class=\"sr-map-seerr\">" + seerrOptions(u.SeerrUserId) + "</select></td><td class=\"sr-how\">" + esc(how) + "</td></tr>";
       }).join("");
     }
@@ -309,6 +407,7 @@ define([], function () {
       return post("ClawSeerrRequests/Settings", body).then(function (c) {
         applyCfg(c);
         showMsg("#srSaveMsg", "Saved.", "ok");
+        return loadPeople();
       }, function (err) {
         return errorText(err).then(function (t) { showMsg("#srSaveMsg", "Save failed: " + t, "err"); });
       });
@@ -328,9 +427,25 @@ define([], function () {
       showMsg("#srTestMsg", "Testing…", "");
       var body = { SeerrUrl: q("#srUrl").value.trim(), ApiKey: q("#srKey").value };
       return post("ClawSeerrRequests/TestConnection", body).then(function (r) {
-        showMsg("#srTestMsg", (r && r.Message) || (r && r.Ok ? "OK" : "Failed"), r && r.Ok ? "ok" : "err");
+        var ok = r && (r.Ok || r.ok);
+        var msg = (r && (r.Message || r.message)) || (ok ? "OK" : "Failed");
+        showMsg("#srTestMsg", msg, ok ? "ok" : "err");
+        if (ok) return loadPeople();
       }, function (err) {
         return errorText(err).then(function (t) { showMsg("#srTestMsg", t, "err"); });
+      });
+    }
+
+    function loadPeople() {
+      showMsg("#srPeopleMsg", "Loading users.", "");
+      return getJSON("ClawSeerrRequests/People").then(function (p) {
+        S.people = normalizePeople(p);
+        renderAllow();
+        renderMap();
+      }, function () {
+        S.people = { EmbyUsers: [], SeerrUsers: [], Error: "Could not load users." };
+        renderAllow();
+        renderMap();
       });
     }
 
@@ -341,9 +456,9 @@ define([], function () {
         getJSON("ClawSeerrRequests/Libraries").then(null, function () { return { Items: [] }; }),
         getJSON("ClawSeerrRequests/Activity").then(null, function () { return { Items: [] }; })
       ]).then(function (parts) {
-        S.people = parts[1] || { EmbyUsers: [], SeerrUsers: [] };
-        S.libs = (parts[2] && parts[2].Items) || [];
-        S.activity = (parts[3] && parts[3].Items) || [];
+        S.people = normalizePeople(parts[1]);
+        S.libs = normalizeLibs(parts[2]);
+        S.activity = normalizeActivity(parts[3]);
         applyCfg(parts[0]);
         renderActivity();
       }, function (err) {
@@ -358,6 +473,7 @@ define([], function () {
     bindToggle(q("#srAllLibs"), renderLibs);
     q("#srActFilter").addEventListener("input", renderActivity);
     q("#srTest").addEventListener("click", testConnection);
+    if (q("#srRefreshPeople")) q("#srRefreshPeople").addEventListener("click", function () { loadPeople(); });
     q(".sr-settings-form").addEventListener("submit", saveSettings);
     q(".sr-general-form").addEventListener("submit", saveGeneral);
     view.addEventListener("change", function (e) {
@@ -365,14 +481,14 @@ define([], function () {
       if (!sel) return;
       var tr = sel.closest("tr");
       var how = tr.querySelector(".sr-how");
-      if (how) how.textContent = sel.value ? "Manual override" : "Unmatched (will auto-match if Seerr has the Emby id)";
+      if (how) how.textContent = sel.value ? "Manual override" : "Unmatched (will auto-match by Emby id, username or email)";
     });
 
     try { var saved = localStorage.getItem(TAB_KEY); if (saved) showTab(saved); } catch (e) { /* ignore */ }
 
     view.addEventListener("viewshow", function () { loadAll(); });
 
-    view._seerrRequests = { state: S, showTab: showTab, applyCfg: applyCfg, renderActivity: renderActivity, renderMap: renderMap, gatherSettings: gatherSettings, saveSettings: saveSettings, saveGeneral: saveGeneral, testConnection: testConnection, loadAll: loadAll };
+    view._seerrRequests = { state: S, showTab: showTab, applyCfg: applyCfg, renderActivity: renderActivity, renderMap: renderMap, gatherSettings: gatherSettings, saveSettings: saveSettings, saveGeneral: saveGeneral, testConnection: testConnection, loadAll: loadAll, loadPeople: loadPeople };
   }
 
   return View;

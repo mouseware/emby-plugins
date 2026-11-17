@@ -298,6 +298,8 @@ namespace Claw.Emby.SeerrRequests.Core
                 Email = Str(el, "email"),
                 JellyfinUserId = First(el, "jellyfinUserId", "embyUserId"),
                 JellyfinUsername = First(el, "jellyfinUsername", "embyUsername"),
+                Username = First(el, "username", "jellyfinUsername", "plexUsername"),
+                PlexUsername = Str(el, "plexUsername"),
                 IsAdmin = IsAdmin(el)
             };
         }

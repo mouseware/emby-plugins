@@ -172,6 +172,33 @@ Ok(Eligibility.NotConfiguredMessage.IndexOf("isn't set up yet", StringComparison
 
         var empty = UserMatcher.Match(Cfg(), null, null, users);
         Ok(!empty.Matched && empty.SeerrUserId != "1", "no Emby identity does not become admin");
+
+        var noId = new List<SeerrUserInfo>
+        {
+            new SeerrUserInfo { Id = "8", DisplayName = "Sam Patel", Username = "sam.patel", Email = "sam@example.test" },
+            new SeerrUserInfo { Id = "9", DisplayName = "Alex Kim", JellyfinUsername = "alex" }
+        };
+        var byName = UserMatcher.Match(Cfg(), "cccccccc-cccc-cccc-cccc-cccccccccccc", "Sam Patel", noId);
+        Ok(byName.Matched && byName.SeerrUserId == "8" && byName.How == "auto-name", "auto-match falls back to display name when no jellyfin id is stored");
+        var byUser = UserMatcher.Match(Cfg(), "dddddddd-dddd-dddd-dddd-dddddddddddd", "SAM.PATEL", noId);
+        Ok(byUser.Matched && byUser.SeerrUserId == "8" && byUser.How == "auto-name", "auto-match falls back to username, case-insensitive");
+        var byMail = UserMatcher.Match(Cfg(), "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee", "sam@example.test", noId);
+        Ok(byMail.Matched && byMail.SeerrUserId == "8" && byMail.How == "auto-email", "auto-match falls back to email");
+        var byJfName = UserMatcher.Match(Cfg(), "ffffffff-ffff-ffff-ffff-ffffffffffff", "alex", noId);
+        Ok(byJfName.Matched && byJfName.SeerrUserId == "9" && byJfName.How == "auto-name", "auto-match falls back to jellyfinUsername");
+        var hexId = new List<SeerrUserInfo>
+        {
+            new SeerrUserInfo { Id = "7", DisplayName = "Other Name", JellyfinUserId = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+        };
+        var stillId = UserMatcher.Match(Cfg(), "BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB", "Not Riley", hexId);
+        Ok(stillId.Matched && stillId.SeerrUserId == "7" && stillId.How == "auto", "stored id still wins when the display name differs");
+        var ambig = new List<SeerrUserInfo>
+        {
+            new SeerrUserInfo { Id = "8", DisplayName = "Sam" },
+            new SeerrUserInfo { Id = "18", Username = "sam" }
+        };
+        var noAmbig = UserMatcher.Match(Cfg(), "cccccccc-cccc-cccc-cccc-cccccccccccc", "Sam", ambig);
+        Ok(!noAmbig.Matched && noAmbig.SeerrUserId == null, "ambiguous username matches are left unmatched");
     }
 
     static void Activity()

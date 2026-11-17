@@ -51,7 +51,7 @@ const ROOT = process.env.NEW || path.resolve(__dirname, "../..");
   await p.$eval('.sr-tab[data-tab=general]', e => e.click());
   ok(await p.$eval(".sr-panel.sr-on", e => e.getAttribute("data-panel")) === "general", "General tab shows the general panel");
   ok(await p.$eval("#srEnabled", e => e.checked) === true, "Enable plugin is on");
-  ok(await p.$eval(".sr-version", e => e.textContent) === "1.0.2.0", "About shows version 1.0.2.0");
+  ok(await p.$eval(".sr-version", e => e.textContent) === "1.0.3.0", "About shows version 1.0.3.0");
   ok((await p.$eval(".sr-script", e => e.textContent)).indexOf("claw-seerr-requests.js") >= 0, "About mentions the inject script");
   ok((await p.$eval('.sr-about a', e => e.getAttribute("href")||"")).indexOf("github.com/mouseware/emby-plugins") >= 0, "About links to the GitHub repo");
 
@@ -71,6 +71,34 @@ const ROOT = process.env.NEW || path.resolve(__dirname, "../..");
   ok(await p.$eval("#srLibs", e => !e.hidden && getComputedStyle(e).display !== "none" && e.querySelectorAll("input.sr-lib").length >= 2), "library list is visible (not display:none) when Every library is off");
 
   ok(!p.errs.length, "no page errors " + p.errs.join("|"));
+  ok(await p.$("#srRefreshPeople"), "Refresh button is on the user-mapping heading");
+
+  await p.evaluate(() => {
+    function camelize(x) {
+      if (Array.isArray(x)) return x.map(camelize);
+      if (!x || typeof x !== "object") return x;
+      const o = {};
+      Object.keys(x).forEach(k => { o[k.charAt(0).toLowerCase() + k.slice(1)] = camelize(x[k]); });
+      return o;
+    }
+    const src = window.__fake;
+    window.__fake = {
+      settings: camelize(src.settings),
+      people: camelize(src.people),
+      libraries: camelize(src.libraries),
+      activity: camelize(src.activity)
+    };
+  });
+  await p.evaluate(() => document.getElementById("clawSeerrRequestsPage")._seerrRequests.loadAll());
+  await sleep(200);
+  const camelNames = await p.$$eval("#srMapBody tr[data-emby] td:first-child", a => a.map(x => x.textContent.replace(/\s+/g, " ").trim()));
+  ok(camelNames.join("|").indexOf("Riley Rivera") >= 0 && camelNames.join("|").indexOf("Sam Patel") >= 0, "mapping table still lists Emby users when the API uses camelCase");
+  ok(await p.$eval(".sr-version", e => e.textContent) === "1.0.3.0", "camelCase Version still fills About");
+  const camelLibs = await p.evaluate(() => document.getElementById("clawSeerrRequestsPage")._seerrRequests.state.libs.map(x => x.Name).join(" "));
+  ok(camelLibs.indexOf("Movies") >= 0 && camelLibs.indexOf("Trailers") >= 0, "library list still loads from camelCase Items");
+  await p.$eval("#srRefreshPeople", e => e.click());
+  await sleep(200);
+  ok((await p.$$eval("#srMapBody tr[data-emby]", a => a.length)) >= 3, "Refresh reloads the user-mapping table");
 
   const shotDir = process.env.SHOT_DIR || path.resolve(__dirname, "../../../docs/screenshots/seerr-requests");
   fs.mkdirSync(shotDir, { recursive: true });

@@ -79,8 +79,11 @@
             <div class="sr-libs" id="srLibs"></div>
           </div>
 
-          <h3 class="sr-h">User mapping</h3>
-          <p class="secondaryText">Seerr users are matched automatically by the Emby/Jellyfin user id stored in Seerr. A manual override here always wins. There is no admin fallback.</p>
+          <div class="sr-row" style="display:flex;align-items:center;gap:.8em;flex-wrap:wrap">
+            <h3 class="sr-h" style="margin:0">User mapping</h3>
+            <button is="emby-button" type="button" class="raised sr-btn" id="srRefreshPeople"><span>Refresh</span></button>
+          </div>
+          <p class="secondaryText">Every Emby user is listed automatically once an API key is saved (and on this page's first load). Seerr users are auto-matched by the stored Emby/Jellyfin id, or by username, display name or email. A manual override here always wins. There is no admin fallback.</p>
           <div class="sr-msg" id="srPeopleMsg"></div>
           <table class="sr-t sr-map-t">
             <thead><tr>

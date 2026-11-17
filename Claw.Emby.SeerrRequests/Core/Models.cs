@@ -64,6 +64,8 @@ namespace Claw.Emby.SeerrRequests.Core
         public string Email { get; set; }
         public string JellyfinUserId { get; set; }
         public string JellyfinUsername { get; set; }
+        public string Username { get; set; }
+        public string PlexUsername { get; set; }
         public bool IsAdmin { get; set; }
     }
 
