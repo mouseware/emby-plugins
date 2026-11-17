@@ -1155,15 +1155,23 @@
 
 
   // ===================================================================
-  // Replace trailers of movies I own (v1.3.3). When the setting is on, a
+  // Replace trailers of movies I own (v1.3.4). When the setting is on, a
   // Trailer item in any API list is swapped for the owned movie/series
   // (image, title, id) so cards, links and Play open the library item.
   // Already-rendered and lazy-loaded tiles are updated in the DOM too
   // (data-id, poster, title, play/link), including numeric InternalIds.
-  // Mapping is one server call per batch, cached. Library extras and
-  // titles the user doesn't own are left alone.
+  // The ApiClient wrap must never wait on itself (plugin config / current
+  // user use getJSON; a naive wrap deadlocks and the web UI never loads).
+  // The MutationObserver is debounced, paused while we mutate, and cards
+  // are marked data-claw-swapped so a swap cannot retrigger itself.
+  // Mapping is one server call per batch, cached. A TrailerMap failure
+  // skips swapping (cards are marked, not retried in a loop). Library
+  // extras and titles the user doesn't own are left alone.
   // ===================================================================
   var trailerMem = {};
+  var trailerFail = {};
+  var rawGetJSON = null;
+  var trailerObs = null;
   function trailerOn(user) {
     var c = cfg || defaults;
     return !!(c.Enabled && c.ReplaceOwnedTrailers && userAllowed(user));
@@ -1237,7 +1245,8 @@
       return Promise.resolve(map);
     }
     var url = ApiClient.getUrl("ClawCustomItemUI/TrailerMap", { Ids: need.join(",") });
-    return ApiClient.getJSON(url).then(function (r) {
+    var getJSON = rawGetJSON || ApiClient.getJSON;
+    return Promise.resolve().then(function () { return getJSON.call(ApiClient, url); }).then(function (r) {
       var got = {};
       (r && r.Items ? r.Items : []).forEach(function (s) { if (s && s.TrailerId) got[s.TrailerId] = s; });
       need.forEach(function (id) {
@@ -1246,29 +1255,36 @@
         if (s) map[id] = s;
       });
       return map;
-    }, function () { return map; });
+    }, function () {
+      need.forEach(function (id) { trailerFail[id] = true; });
+      return Promise.reject(new Error("TrailerMap failed"));
+    });
   }
   function maybeSwapTrailers(data) {
     if (!data || typeof data !== "object") return Promise.resolve(data);
-    return loadConfig().then(function () {
-      var userP = (typeof ApiClient !== "undefined" && ApiClient.getCurrentUser)
-        ? ApiClient.getCurrentUser().then(function (u) { return u; }, function () { return null; })
-        : Promise.resolve(null);
-      return userP.then(function (user) {
-        if (!trailerOn(user)) return data;
-        var found = [];
-        collectTrailers(data, found, 0, new Set());
-        if (!found.length) return data;
-        var ids = found.map(function (x) { return x.Id; });
-        return fetchTrailerMap(ids).then(function (map) {
-          found.forEach(function (it) {
-            var s = map[it.Id];
-            if (s) applyTrailerSwap(it, s);
-          });
-          return data;
+    try {
+      return loadConfig().then(function () {
+        var userP = (typeof ApiClient !== "undefined" && ApiClient.getCurrentUser)
+          ? ApiClient.getCurrentUser().then(function (u) { return u; }, function () { return null; })
+          : Promise.resolve(null);
+        return userP.then(function (user) {
+          if (!trailerOn(user)) return data;
+          var found = [];
+          collectTrailers(data, found, 0, new Set());
+          if (!found.length) return data;
+          var ids = found.map(function (x) { return x.Id; });
+          return fetchTrailerMap(ids).then(function (map) {
+            found.forEach(function (it) {
+              var s = map[it.Id];
+              if (s) applyTrailerSwap(it, s);
+            });
+            return data;
+          }, function () { return data; });
         });
-      });
-    });
+      }).then(null, function () { return data; });
+    } catch (e) {
+      return Promise.resolve(data);
+    }
   }
   function isSwapCard(el) {
     if (!el || !el.getAttribute || el.getAttribute("data-claw-swapped")) return false;
@@ -1342,40 +1358,82 @@
     }
     return out;
   }
+  function markCard(el, value) {
+    try { if (el && el.setAttribute) el.setAttribute("data-claw-swapped", value || "skip"); } catch (e) { /* ignore */ }
+  }
+  function pauseTrailerObs() {
+    try { if (trailerObs) trailerObs.disconnect(); } catch (e) { /* ignore */ }
+  }
+  function resumeTrailerObs() {
+    try {
+      if (trailerObs && document.documentElement) trailerObs.observe(document.documentElement, { childList: true, subtree: true });
+    } catch (e) { /* ignore */ }
+  }
   var cardScanQueued = false;
+  var cardScanBusy = false;
+  var cardScanDirty = false;
+  var CARD_SCAN_MS = 150;
   function scanTrailerCards() {
+    if (cardScanBusy) { cardScanDirty = true; return; }
     if (cardScanQueued) return;
     cardScanQueued = true;
-    var go = function () {
+    setTimeout(function () {
       cardScanQueued = false;
-      if (!document.body) return;
-      return loadConfig().then(function () {
-        var userP = (typeof ApiClient !== "undefined" && ApiClient.getCurrentUser)
-          ? ApiClient.getCurrentUser().then(function (u) { return u; }, function () { return null; })
-          : Promise.resolve(null);
-        return userP.then(function (user) {
-          if (!trailerOn(user)) return;
-          var cards = collectSwapCards(document);
-          if (!cards.length) return;
-          var ids = [], pairs = [];
-          for (var i = 0; i < cards.length; i++) {
-            var id = cardItemId(cards[i]);
-            if (!id) continue;
-            pairs.push({ el: cards[i], id: id });
-            if (ids.indexOf(id) < 0) ids.push(id);
-          }
-          if (!ids.length) return;
-          return fetchTrailerMap(ids).then(function (map) {
-            for (var k = 0; k < pairs.length; k++) {
-              var s = map[pairs[k].id] || trailerMem[pairs[k].id];
-              if (s) applyCardSwap(pairs[k].el, s);
+      cardScanBusy = true;
+      cardScanDirty = false;
+      var finished = function () {
+        cardScanBusy = false;
+        if (cardScanDirty) scanTrailerCards();
+      };
+      try {
+        if (!document.body) { finished(); return; }
+        loadConfig().then(function () {
+          var userP = (typeof ApiClient !== "undefined" && ApiClient.getCurrentUser)
+            ? ApiClient.getCurrentUser().then(function (u) { return u; }, function () { return null; })
+            : Promise.resolve(null);
+          return userP.then(function (user) {
+            if (!trailerOn(user)) return;
+            var cards = collectSwapCards(document);
+            if (!cards.length) return;
+            var ids = [], pairs = [];
+            for (var i = 0; i < cards.length; i++) {
+              var id = cardItemId(cards[i]);
+              if (!id) continue;
+              if (trailerFail[id]) { markCard(cards[i], "skip"); continue; }
+              pairs.push({ el: cards[i], id: id });
+              if (ids.indexOf(id) < 0) ids.push(id);
             }
+            if (!ids.length) return;
+            return fetchTrailerMap(ids).then(function (map) {
+              pauseTrailerObs();
+              try {
+                for (var k = 0; k < pairs.length; k++) {
+                  var s = map[pairs[k].id] || trailerMem[pairs[k].id];
+                  if (s) applyCardSwap(pairs[k].el, s);
+                  else markCard(pairs[k].el, "skip");
+                }
+              } finally { resumeTrailerObs(); }
+            }, function () {
+              pauseTrailerObs();
+              try {
+                for (var k = 0; k < pairs.length; k++) markCard(pairs[k].el, "skip");
+              } finally { resumeTrailerObs(); }
+            });
           });
-        });
-      }).then(null, function () { /* ignore scan errors */ });
-    };
-    if (typeof requestAnimationFrame === "function") requestAnimationFrame(go);
-    else setTimeout(go, 0);
+        }).then(finished, finished);
+      } catch (e) {
+        try { console.warn("[claw-emby-ui] trailers", e); } catch (e2) { /* ignore */ }
+        finished();
+      }
+    }, CARD_SCAN_MS);
+  }
+  function skipTrailerWrap(url) {
+    if (typeof url !== "string" || !url) return false;
+    if (url.indexOf("ClawCustomItemUI/") >= 0) return true;
+    if (/Plugins\/[^/]+\/Configuration/i.test(url)) return true;
+    var path = url.split("?")[0];
+    if (/(?:^|\/)Users\/[^/?]+$/i.test(path) && !/Items/i.test(path)) return true;
+    return false;
   }
   function wrapTrailerClient() {
     var c = typeof ApiClient !== "undefined" ? ApiClient : null;
@@ -1383,25 +1441,33 @@
     function wrapFn(obj, name) {
       if (!obj || typeof obj[name] !== "function" || obj[name].__clawTrailerWrap) return;
       var orig = obj[name];
+      if (name === "getJSON" && !rawGetJSON) rawGetJSON = orig;
       var wrapped = function () {
         var arg0 = arguments[0];
         var url = arg0 && (typeof arg0 === "string" ? arg0 : arg0.url);
-        var p = orig.apply(this, arguments);
+        var p;
+        try { p = orig.apply(this, arguments); } catch (e) { throw e; }
         if (!p || !p.then) return p;
-        if (typeof url === "string" && url.indexOf("ClawCustomItemUI/Trailer") >= 0) return p;
-        return p.then(function (data) { return maybeSwapTrailers(data); });
+        if (skipTrailerWrap(url)) return p;
+        return p.then(function (data) {
+          try { return maybeSwapTrailers(data); } catch (e) { return data; }
+        }, function (err) { throw err; });
       };
       wrapped.__clawTrailerWrap = true;
       obj[name] = wrapped;
     }
-    var proto = Object.getPrototypeOf(c);
-    if (proto && proto !== Object.prototype) {
-      wrapFn(proto, "ajax");
-      wrapFn(proto, "getJSON");
+    try {
+      var proto = Object.getPrototypeOf(c);
+      if (proto && proto !== Object.prototype) {
+        wrapFn(proto, "ajax");
+        wrapFn(proto, "getJSON");
+      }
+      wrapFn(c, "ajax");
+      wrapFn(c, "getJSON");
+      c.__clawTrailerWrap = true;
+    } catch (e) {
+      try { console.warn("[claw-emby-ui] wrap", e); } catch (e2) { /* ignore */ }
     }
-    wrapFn(c, "ajax");
-    wrapFn(c, "getJSON");
-    c.__clawTrailerWrap = true;
     return true;
   }
   if (!wrapTrailerClient()) {
@@ -1449,11 +1515,11 @@
     if (v && v.__clawItem) unwatchItemView(v);
   }, true);
 
-  schedule();
-  var obs = new MutationObserver(schedule);
-  obs.observe(document.documentElement, { childList: true, subtree: true });
-  window.addEventListener("popstate", schedule);
-  window.addEventListener("hashchange", schedule);
+  setTimeout(function () { try { schedule(); } catch (e) { /* ignore */ } }, 0);
+  trailerObs = new MutationObserver(function () { try { schedule(); } catch (e) { /* ignore */ } });
+  try { trailerObs.observe(document.documentElement, { childList: true, subtree: true }); } catch (e) { /* ignore */ }
+  window.addEventListener("popstate", function () { try { schedule(); } catch (e) { /* ignore */ } });
+  window.addEventListener("hashchange", function () { try { schedule(); } catch (e) { /* ignore */ } });
 
   console.info("[claw-emby-ui] loaded (plugin inject)");
 })();

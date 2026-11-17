@@ -85,6 +85,7 @@ Default layout:
 
 ## Changelog
 
+- **1.3.4.0**: Fix the web client hanging after refresh: the inject no longer deadlocks when it wraps ``getJSON`` (plugin config and the current user also use that method), the card observer is debounced and paused while tiles are updated, and a failed TrailerMap lookup skips swapping instead of retrying in a loop.
 - **1.3.3.0**: Trailer tiles in home rows, recommendations and the Trailers channel are replaced in the page (poster, title, link and play) with the owned movie, including cards that were already rendered or lazy-loaded. The movie's numeric item id is used so it matches the rest of the web client.
 - **1.3.2.0**: Trailer replacement now looks up items by Emby's numeric item id (the web client usually sends that, not a GUID), so owned titles such as Shelter (2026) actually swap. The dashboard inject is loaded with `?v=` the plugin version so a new build is not hidden behind a cached script.
 - **1.3.1.0**: Trailer replacement works again on Emby 4.10. The TrailerMap API now gets `ILibraryManager` (and auth) from the plugin entry point; SimpleInjector was leaving those service properties unset, so the lookup crashed or returned nothing. Titles like "Mission: Impossible - The Final Reckoning" match the owned movie even when punctuation or a missing trailer year differs. The web client also reads a camelCase settings payload, so the toggle is honored.

@@ -37,13 +37,16 @@ h2{font-weight:500;font-size:1.15em;margin:1.2em 1.4em .4em}
 window.__mapCalls=0; window.__mapped=[];
 window.ApiClient={
   serverId:function(){return 'srv';},
-  getCurrentUser:function(){return Promise.resolve({Name:'alice',Policy:{IsAdministrator:true}});},
-  getPluginConfiguration:function(){return Promise.resolve(window.__cfg);},
+  getCurrentUser:function(){return this.getJSON('Users/alice').then(function(){return {Name:'alice',Policy:{IsAdministrator:true}};});},
+  getPluginConfiguration:function(id){return this.getJSON('Plugins/'+(id||'x')+'/Configuration');},
   getUrl:function(p,q){return p+'?Ids='+(q&&q.Ids||'');},
   getImageUrl:function(itemId,options){return 'img/'+itemId+'/Primary?tag='+((options&&options.tag)||'');},
   getJSON:function(url){
+    if(/Configuration/.test(url)) return Promise.resolve(window.__cfg==null?null:window.__cfg);
+    if(String(url).indexOf("Users")>=0 && String(url).indexOf("Items")<0) return Promise.resolve({Name:"alice",Policy:{IsAdministrator:true}});
     if(/TrailerMap/.test(url)){
       window.__mapCalls++;
+      if(window.__mapFail) return Promise.reject(new Error('TrailerMap failed'));
       var ids=(/Ids=([^&]*)/.exec(url)||[,' '])[1].split(',');
       var Items=ids.map(function(id){return window.__owned[id];}).filter(Boolean);
       return Promise.resolve({Items:Items});
@@ -178,7 +181,7 @@ window.__boot=function(){
      rawCard('12755134','Mission: Impossible - The Final Reckoning','ChannelVideoItem',2025)+
      rawCard('12755999','Unowned New Title','Trailer',2027);
  });
- await sleep(500);
+ await sleep(700);
  const tiles=await p.evaluate(()=>[...document.querySelectorAll('#row .card')].map(c=>{
    const a=c.querySelector('.itemAction')||c;
    const img=c.querySelector('img.cardImage');
@@ -189,7 +192,7 @@ window.__boot=function(){
  ok(tiles[1].id==='12629024' && tiles[1].type==='Movie' && !tiles[1].ch && tiles[1].title==='Shelter' && tiles[1].swapped==='title-year','DOM: Shelter tile becomes the owned movie');
  ok(tiles[1].img && tiles[1].img.indexOf('img/12629024/Primary?tag=img-shelter')>=0,'DOM: Shelter poster is the movie Primary image');
  ok(tiles[2].id==='12163534' && tiles[2].type==='Movie' && !tiles[2].ch && tiles[2].title==='Mission Impossible The Final Reckoning','DOM: MI Final Reckoning tile becomes the owned movie');
- ok(tiles[3].id==='12755999' && tiles[3].type==='Trailer' && tiles[3].ch==='ch-trailers' && !tiles[3].swapped,'DOM: unowned trailer tile is left alone');
+ ok(tiles[3].id==='12755999' && tiles[3].type==='Trailer' && tiles[3].ch==='ch-trailers' && tiles[3].title==='Unowned New Title' && tiles[3].swapped==='skip','DOM: unowned trailer tile is left alone and marked skip');
  ok((await p.evaluate(()=>window.__mapCalls))>=1,'DOM: one TrailerMap lookup for the rendered tiles');
 
  // lazy-loaded row: a card inserted later is swapped too
@@ -199,13 +202,68 @@ window.__boot=function(){
    wrap.innerHTML='<div class="card" id="lazy-shelter"><button type="button" class="itemAction cardContent cardImageContainer" data-action="link" data-id="12754950" data-type="Trailer" data-channelid="ch-trailers"><img class="cardImage" src="trailer-lazy.jpg" alt=""></button><div class="cardFooter"><div class="cardText cardText-first">Shelter Trailer</div></div></div>';
    row.appendChild(wrap.firstChild);
  });
- await sleep(500);
+ await sleep(700);
  const lazy=await p.evaluate(()=>{
    const c=document.getElementById('lazy-shelter');
    const a=c.querySelector('.itemAction');
    return {id:a.getAttribute('data-id'),type:a.getAttribute('data-type'),title:c.querySelector('.cardText-first').textContent,img:c.querySelector('img').getAttribute('src')};
  });
  ok(lazy.id==='12629024' && lazy.type==='Movie' && lazy.title==='Shelter' && lazy.img.indexOf('img/12629024/Primary')>=0,'DOM: lazy-loaded Shelter tile is swapped by MutationObserver');
+
+ // getJSON wrap must not deadlock: plugin config and current user also use getJSON
+ const cfgOk=await p.evaluate(()=>Promise.race([
+   ApiClient.getPluginConfiguration('b7e4c2a1-9f3d-4e8b-a6c5-1d2e3f4a5b6c').then(c=>!!(c&&c.ReplaceOwnedTrailers)),
+   new Promise(function(res){setTimeout(function(){res('hung');},1000);})
+ ]));
+ ok(cfgOk===true,'getPluginConfiguration resolves through wrapped getJSON (no deadlock)');
+ const userOk=await p.evaluate(()=>Promise.race([
+   ApiClient.getCurrentUser().then(u=>!!(u&&u.Name==='alice')),
+   new Promise(function(res){setTimeout(function(){res('hung');},1000);})
+ ]));
+ ok(userOk===true,'getCurrentUser resolves through wrapped getJSON (no deadlock)');
+
+ // observer must settle: swaps mutate the DOM, but that must not retrigger an unbounded loop
+ await p.evaluate(()=>{
+   window.__muts=0;
+   if(window.__mutObs) window.__mutObs.disconnect();
+   window.__mutObs=new MutationObserver(function(ms){window.__muts+=ms.length;});
+   window.__mutObs.observe(document.getElementById('row'),{childList:true,subtree:true,attributes:true,characterData:true});
+ });
+ const mapsAfterSwap=await p.evaluate(()=>window.__mapCalls);
+ await p.evaluate(()=>{ // keep the page mutating the way Emby does (class/attr tweaks)
+   const row=document.getElementById('row');
+   row.setAttribute('data-tick','1');
+   row.classList.add('mutating');
+   const dummy=document.createElement('span');
+   dummy.className='tick';
+   row.appendChild(dummy);
+ });
+ await sleep(900);
+ const settled=await p.evaluate(()=>({muts:window.__muts,maps:window.__mapCalls}));
+ ok(settled.maps===mapsAfterSwap,'observer settles: no extra TrailerMap calls after tiles are swapped');
+ ok(settled.muts<=8,'observer settles: bounded mutations after a page mutate ('+settled.muts+')');
+
+ // TrailerMap failure skips swap and does not retry in a loop
+ await p.reload(); await sleep(200);
+ await p.evaluate((owned)=>{
+   window.__cfg={Enabled:true,ReplaceOwnedTrailers:true,ApplyMode:'all'};
+   window.__owned=owned;
+   window.__mapCalls=0;
+   window.__mapFail=true;
+ }, OWNED);
+ await p.evaluate(()=>{
+   document.getElementById('row').innerHTML='<div class="card"><button type="button" class="itemAction cardContent" data-action="link" data-id="12755577" data-type="Trailer" data-channelid="ch-trailers"><img class="cardImage" src="trailer.jpg" alt=""></button><div class="cardFooter"><div class="cardText cardText-first">A Working Man</div></div></div>';
+ });
+ await sleep(700);
+ const failed=await p.evaluate(()=>{
+   const a=document.querySelector('#row .itemAction');
+   return {id:a.getAttribute('data-id'),type:a.getAttribute('data-type'),swapped:a.getAttribute('data-claw-swapped'),maps:window.__mapCalls};
+ });
+ ok(failed.id==='12755577' && failed.type==='Trailer' && failed.swapped==='skip','TrailerMap failure: tile is left alone and marked skip');
+ ok(failed.maps>=1 && failed.maps<=2,'TrailerMap failure: one lookup, not a request storm (maps='+failed.maps+')');
+ const mapsFail=failed.maps;
+ await sleep(700);
+ ok((await p.evaluate(()=>window.__mapCalls))===mapsFail,'TrailerMap failure: observer does not keep retrying');
 
  fs.mkdirSync(SHOT,{recursive:true});
  await p.screenshot({path:path.join(SHOT,'trailers-replaced.png')});

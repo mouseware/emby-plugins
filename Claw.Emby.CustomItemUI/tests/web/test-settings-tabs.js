@@ -20,7 +20,7 @@ const OLD=process.env.OLD||NEW;
  const ids=pg=>pg.$$eval('form [id]',a=>a.map(x=>x.id).sort().join(','));
  ok(await ids(p)===await ids(o),'same set of form controls as 1.2.2');
  ok(await p.$$eval('button[type=submit]',a=>a.length===1&&!a[0].closest('.ct-pane')),'exactly one Save button, outside the tabs');
- ok(await p.$eval('.ct-version',e=>e.textContent)==='1.3.3.0','General shows installed version');
+ ok(await p.$eval('.ct-version',e=>e.textContent)==='1.3.4.0','General shows installed version');
  const s1=await save(p),s0=await save(o);
  ok(s1&&JSON.stringify(s1)===JSON.stringify(s0),'unchanged load+save gives identical config to 1.2.2');
  ok(s1.ReplaceOwnedTrailers===false,'Replace trailers of movies I own is off by default');
