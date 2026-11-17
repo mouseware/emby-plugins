@@ -19,6 +19,7 @@
     <Compile Include="..\..\Core\ServiceInjection.cs" Link="ServiceInjection.cs" />
     <Compile Include="..\..\Core\LibraryOwnership.cs" Link="LibraryOwnership.cs" />
     <Compile Include="..\..\..\shared\TrailerMatcher.cs" Link="TrailerMatcher.cs" />
+    <Compile Include="..\..\..\shared\ScriptAndIds.cs" Link="ScriptAndIds.cs" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="MediaBrowser.Model">

@@ -99,7 +99,7 @@ namespace Claw.Emby.SeerrRequests
                 changed = true;
             }
 
-            return EnsureScriptTag(Path.Combine(dashboardUi, "index.html")) || changed;
+            return EnsureScriptTag(Path.Combine(dashboardUi, "index.html"), Plugin.Instance.Version.ToString()) || changed;
         }
 
         private static string ResolveDashboardUiPath()
@@ -115,11 +115,11 @@ namespace Claw.Emby.SeerrRequests
             return Directory.Exists(fallback) ? fallback : null;
         }
 
-        public static bool EnsureScriptTag(string indexPath)
+        public static bool EnsureScriptTag(string indexPath, string version = null)
         {
             if (!File.Exists(indexPath)) throw new FileNotFoundException("Emby index.html not found", indexPath);
             var html = File.ReadAllText(indexPath, Encoding.UTF8);
-            var updated = IndexHtmlPatcher.AddScriptTag(html, ScriptFileName);
+            var updated = IndexHtmlPatcher.AddScriptTag(html, ScriptFileName, version);
             if (updated == html) return false;
             File.WriteAllText(indexPath, updated, new UTF8Encoding(false));
             return true;

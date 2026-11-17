@@ -246,6 +246,20 @@ Ok(Eligibility.NotConfiguredMessage.IndexOf("isn't set up yet", StringComparison
         Ok(IndexHtmlPatcher.AddScriptTag(once, "claw-seerr-requests.js") == once, "patcher is idempotent");
         var fallback = IndexHtmlPatcher.AddScriptTag("<html><body>hi</body></html>", "claw-seerr-requests.js");
         Ok(fallback.Contains("claw-seerr-requests.js") && fallback.Contains("</body>"), "falls back to before </body>");
+
+        var v1 = IndexHtmlPatcher.AddScriptTag(html, "claw-seerr-requests.js", "1.0.7.0");
+        Ok(v1.IndexOf("claw-seerr-requests.js?v=1.0.7.0", StringComparison.Ordinal) >= 0
+            && v1.IndexOf("claw-seerr-requests.js?v=") < v1.IndexOf("apploader.js"), "versioned script tag is inserted before apploader.js");
+        Ok(IndexHtmlPatcher.AddScriptTag(v1, "claw-seerr-requests.js", "1.0.7.0") == v1, "same version is idempotent");
+        var v2 = IndexHtmlPatcher.AddScriptTag(v1, "claw-seerr-requests.js", "1.0.8.0");
+        Ok(v2.Contains("claw-seerr-requests.js?v=1.0.8.0") && v2.IndexOf("?v=1.0.7.0") < 0, "cache-busting query is updated to the new version");
+        var bumped = IndexHtmlPatcher.AddScriptTag(once, "claw-seerr-requests.js", "1.0.7.0");
+        Ok(bumped.Contains("claw-seerr-requests.js?v=1.0.7.0") && bumped.IndexOf("<script src=\"claw-seerr-requests.js\" defer>") < 0, "unversioned tag is upgraded to ?v=version");
+
+        Ok(LibraryIds.TryInternalId("12754950", out var n) && n == 12754950L, "numeric Emby item id is an InternalId");
+        Ok(!LibraryIds.TryGuid("12754950", out _), "numeric item id is not a GUID");
+        Ok(LibraryIds.TryGuid("b7e4c2a1-9f3d-4e8b-a6c5-1d2e3f4a5b6c", out var g) && g != Guid.Empty, "GUID item id parses");
+        Ok(!LibraryIds.TryInternalId("b7e4c2a1-9f3d-4e8b-a6c5-1d2e3f4a5b6c", out _), "GUID is not treated as an InternalId");
     }
 
     static void Client()

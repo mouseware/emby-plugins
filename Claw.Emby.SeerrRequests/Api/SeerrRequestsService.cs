@@ -233,10 +233,19 @@ namespace Claw.Emby.SeerrRequests.Api
 
         public object Get(GetSeerrItemStatus r)
         {
+            var started = DateTime.UtcNow;
             var cfg = Config();
             var user = CurrentUser();
-            var item = Describe(r != null ? r.Id : null);
-            return BuildStatus(cfg, user, item);
+            var rawId = r != null ? r.Id : null;
+            var item = Describe(rawId);
+            var dto = BuildStatus(cfg, user, item);
+            Info("Seerr Requests: ItemStatus id=" + (rawId ?? "none")
+                + " resolved=" + (item != null ? "yes" : "no")
+                + " type=" + (item != null ? item.Type : "none")
+                + " inLibrary=" + dto.InLibrary
+                + (string.IsNullOrEmpty(dto.LibraryMatch) ? "" : " match=" + dto.LibraryMatch)
+                + " time=" + (int)(DateTime.UtcNow - started).TotalMilliseconds + "ms.");
+            return dto;
         }
 
         T ReadBody<T>(T dto) where T : class
@@ -807,10 +816,29 @@ namespace Claw.Emby.SeerrRequests.Api
             if (string.IsNullOrWhiteSpace(id)) return null;
             var library = Libraries();
             if (library == null) return null;
-            BaseItem item = null;
-            try { item = library.GetItemById(ParseId(id)); } catch { }
+            var item = ResolveItem(library, id);
             if (item == null) return null;
             return FromBaseItem(item);
+        }
+
+        static BaseItem ResolveItem(ILibraryManager lib, string id)
+        {
+            if (lib == null || string.IsNullOrWhiteSpace(id)) return null;
+            try
+            {
+                if (LibraryIds.TryGuid(id, out var g))
+                {
+                    var it = lib.GetItemById(g);
+                    if (it != null) return it;
+                }
+                if (LibraryIds.TryInternalId(id, out var n))
+                {
+                    var it = lib.GetItemById(n);
+                    if (it != null) return it;
+                }
+            }
+            catch { }
+            return null;
         }
 
         internal static RequestItem FromBaseItem(BaseItem item)

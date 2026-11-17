@@ -1,5 +1,5 @@
 using System;
-using System.Text.RegularExpressions;
+using Claw.Emby.Shared;
 
 namespace Claw.Emby.SeerrRequests.Core
 {
@@ -8,19 +8,12 @@ namespace Claw.Emby.SeerrRequests.Core
     {
         public static string AddScriptTag(string html, string scriptFileName)
         {
-            if (html == null) return html;
-            if (html.IndexOf(scriptFileName, StringComparison.OrdinalIgnoreCase) >= 0) return html;
+            return AddScriptTag(html, scriptFileName, null);
+        }
 
-            var tag = "<script src=\"" + scriptFileName + "\" defer></script>";
-            var replaced = Regex.Replace(html,
-                "(<script\\s+src=[\"']apploader\\.js[\"'][^>]*>\\s*</script>)",
-                tag + "\n    $1",
-                RegexOptions.IgnoreCase);
-            if (replaced != html) return replaced;
-
-            return Regex.IsMatch(html, "</body>", RegexOptions.IgnoreCase)
-                ? Regex.Replace(html, "</body>", "    " + tag + "\n</body>", RegexOptions.IgnoreCase)
-                : html + "\n" + tag + "\n";
+        public static string AddScriptTag(string html, string scriptFileName, string version)
+        {
+            return ScriptTagPatcher.Apply(html, scriptFileName, version);
         }
     }
 }

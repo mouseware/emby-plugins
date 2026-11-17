@@ -51,7 +51,7 @@ const ROOT = process.env.NEW || path.resolve(__dirname, "../..");
   await p.$eval('.sr-tab[data-tab=general]', e => e.click());
   ok(await p.$eval(".sr-panel.sr-on", e => e.getAttribute("data-panel")) === "general", "General tab shows the general panel");
   ok(await p.$eval("#srEnabled", e => e.checked) === true, "Enable plugin is on");
-  ok(await p.$eval(".sr-version", e => e.textContent) === "1.0.6.0", "About shows version 1.0.6.0");
+  ok(await p.$eval(".sr-version", e => e.textContent) === "1.0.7.0", "About shows version 1.0.7.0");
   ok((await p.$eval(".sr-script", e => e.textContent)).indexOf("claw-seerr-requests.js") >= 0, "About mentions the inject script");
   ok((await p.$eval('.sr-about a', e => e.getAttribute("href")||"")).indexOf("github.com/mouseware/emby-plugins") >= 0, "About links to the GitHub repo");
 
@@ -93,7 +93,7 @@ const ROOT = process.env.NEW || path.resolve(__dirname, "../..");
   await sleep(200);
   const camelNames = await p.$$eval("#srMapBody tr[data-emby] td:first-child", a => a.map(x => x.textContent.replace(/\s+/g, " ").trim()));
   ok(camelNames.join("|").indexOf("Riley Rivera") >= 0 && camelNames.join("|").indexOf("Sam Patel") >= 0, "mapping table still lists Emby users when the API uses camelCase");
-  ok(await p.$eval(".sr-version", e => e.textContent) === "1.0.6.0", "camelCase Version still fills About");
+  ok(await p.$eval(".sr-version", e => e.textContent) === "1.0.7.0", "camelCase Version still fills About");
   const camelLibs = await p.evaluate(() => document.getElementById("clawSeerrRequestsPage")._seerrRequests.state.libs.map(x => x.Name).join(" "));
   ok(camelLibs.indexOf("Movies") >= 0 && camelLibs.indexOf("Trailers") >= 0, "library list still loads from camelCase Items");
   await p.$eval("#srRefreshPeople", e => e.click());
