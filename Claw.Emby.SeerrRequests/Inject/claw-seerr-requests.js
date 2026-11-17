@@ -35,21 +35,47 @@
     });
   }
 
+  function typ(item, field) {
+    if (!item) return "";
+    var lower = field.charAt(0).toLowerCase() + field.slice(1);
+    var v = item[field];
+    if (v == null || v === "") v = item[lower];
+    return v == null ? "" : String(v);
+  }
+  function eqi(a, b) {
+    return String(a || "").toLowerCase() === String(b || "").toLowerCase();
+  }
+  function isRemotePath(path) {
+    if (!path) return false;
+    var p = String(path).trim().toLowerCase();
+    return p.indexOf("http://") === 0 || p.indexOf("https://") === 0;
+  }
   function isTrailer(item) {
     if (!item) return false;
-    if (item.Type === "Trailer") return true;
-    var ex = item.ExtraType || item.extraType;
-    return ex === "Trailer" || ex === "TrailerOf";
+    var t = typ(item, "Type");
+    if (eqi(t, "Trailer") || eqi(t, "ChannelVideoItem")) return true;
+    var ex = typ(item, "ExtraType");
+    if (eqi(ex, "Trailer") || eqi(ex, "TrailerOf")) return true;
+    return !!typ(item, "ChannelId");
   }
   function isMovieOrShow(item) {
-    return item && (item.Type === "Movie" || item.Type === "Series" || item.Type === "Season");
+    var t = typ(item, "Type");
+    return eqi(t, "Movie") || eqi(t, "Series") || eqi(t, "Season");
   }
   function hasLocalMedia(item) {
     if (!item) return false;
-    if (item.LocationType === "Virtual") return false;
-    if (item.Path || item.path) return true;
-    if (item.MediaSourceCount > 0) return true;
-    if (item.MediaSources && item.MediaSources.length) return true;
+    if (eqi(typ(item, "LocationType"), "Virtual")) return false;
+    var path = typ(item, "Path");
+    if (path && !isRemotePath(path)) return true;
+    if (item.MediaSources && item.MediaSources.length) {
+      for (var i = 0; i < item.MediaSources.length; i++) {
+        var ms = item.MediaSources[i];
+        var p = ms ? (ms.Path || ms.path || "") : "";
+        if (p && !isRemotePath(p)) return true;
+      }
+      return false;
+    }
+    if (item.MediaSourceCount > 0 && !isRemotePath(path)) return true;
     return false;
   }
   function isUnownedMovieOrShow(item) {

@@ -3,6 +3,7 @@ using System.Reflection;
 using Claw.Emby.SeerrRequests;
 using Claw.Emby.SeerrRequests.Api;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Net;
 using MediaBrowser.Model.Logging;
 
 class Program
@@ -38,9 +39,11 @@ class Program
         var users = Stub<IUserManager>();
         var library = Stub<ILibraryManager>();
         var logs = Stub<ILogManager>();
-        using (var ep = new InjectEntryPoint(users, library, logs))
+        var auth = Stub<IAuthorizationContext>();
+        using (var ep = new InjectEntryPoint(users, library, logs, auth))
         {
             Ok(object.ReferenceEquals(SeerrServices.Users, users), "IServerEntryPoint constructor stores IUserManager as the fallback");
+            Ok(object.ReferenceEquals(SeerrServices.Auth, auth), "IServerEntryPoint constructor stores IAuthorizationContext as the fallback");
             dto = (PeopleDto)svc.Get(new GetSeerrPeople());
             Ok((dto.Error ?? "").IndexOf("UserManager was not available", StringComparison.Ordinal) < 0,
                 "People uses the entry-point IUserManager when the IService property was never set");

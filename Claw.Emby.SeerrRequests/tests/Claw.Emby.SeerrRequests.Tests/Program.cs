@@ -108,6 +108,15 @@ class Program
     static void Eligible()
     {
         Ok(Eligibility.IsTrailer(Trailer()) && Eligibility.ItemEligible(Trailer()), "trailer is eligible");
+        var channel = new RequestItem
+        {
+            Id = "t-laws", Name = "Laws of Man", Type = "ChannelVideoItem", ChannelId = "chan-trailers",
+            Path = "https://www.youtube.com/watch?v=BWSQgTZ4IDM", LocationType = "FileSystem", Year = 2024, MediaSourceCount = 1
+        };
+        Ok(Eligibility.IsTrailer(channel) && Eligibility.ItemEligible(channel) && !channel.HasLocalMedia,
+            "channel trailer with a YouTube path is eligible and not treated as owned");
+        Ok(Eligibility.IsTrailer(new RequestItem { Id = "t2", Type = "trailer" }) && Eligibility.ItemEligible(new RequestItem { Id = "t2", Type = "trailer" }),
+            "lowercase Type trailer is eligible");
         Ok(!Eligibility.ItemEligible(OwnedMovie()), "owned movie with a file is not eligible");
         Ok(Eligibility.IsUnownedMovieOrShow(UnownedMovie()) && Eligibility.ItemEligible(UnownedMovie()), "virtual movie is unowned and eligible");
         Ok(Eligibility.ItemEligible(UnownedShow()), "virtual series is eligible");
@@ -131,6 +140,8 @@ class Program
         Ok(Eligibility.LibraryAllowed(cfg, "anything"), "empty library list allows all");
         cfg.AllowedLibraryIds = new[] { "lib-movies" };
         Ok(Eligibility.LibraryAllowed(cfg, "lib-movies") && !Eligibility.LibraryAllowed(cfg, "lib-tv"), "library allowlist");
+        Ok(Eligibility.LibraryAllowed(cfg, channel) && Eligibility.MenuVisible(cfg, channel, "u1", "Alex", false),
+            "trailers stay allowed when the library allow-list omits the Trailers channel");
         Ok(Eligibility.MenuVisible(Cfg(), Trailer(), "u1", "Alex", false), "menu visible for a trailer when enabled");
         cfg = Cfg(c => c.Enabled = false);
         Ok(!Eligibility.MenuVisible(cfg, Trailer(), "u1", "Alex", false), "menu hidden when the plugin is off");
@@ -275,6 +286,8 @@ Ok(Eligibility.NotConfiguredMessage.IndexOf("isn't set up yet", StringComparison
 
         var lookup = client.Lookup(new RequestItem { Name = "The Sample Show", Type = "Series", Tvdb = "121361", Year = 2011 });
         Ok(lookup != null && lookup.TmdbId == 811, "TVDb-only item is found via search");
+        var laws = client.Lookup(new RequestItem { Name = "Laws of Man", Type = "ChannelVideoItem", Year = 2024, ChannelId = "chan-trailers" });
+        Ok(laws != null && laws.TmdbId == 1047123, "channel trailer with no provider ids is found via title+year search");
 
         var sent = client.CreateRequest("7", "movie", 78, null);
         Ok(sent.Status == 200 && mock.LastUser == "7" && mock.LastSentKey, "create request sends X-API-User 7 and the key");

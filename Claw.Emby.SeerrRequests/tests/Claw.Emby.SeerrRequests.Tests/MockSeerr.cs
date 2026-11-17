@@ -180,7 +180,8 @@ namespace Claw.Emby.SeerrRequests.Tests
             return new object[]
             {
                 new { id = 811, mediaType = "tv", name = "The Sample Show", firstAirDate = "2011-04-17", externalIds = new { tvdbId = 121361, imdbId = "tt0944947" } },
-                new { id = 78, mediaType = "movie", title = "Blade Sample", releaseDate = "1982-06-25", imdbId = "tt0083658" }
+                new { id = 78, mediaType = "movie", title = "Blade Sample", releaseDate = "1982-06-25", imdbId = "tt0083658" },
+                new { id = 1047123, mediaType = "movie", title = "Laws of Man", releaseDate = "2024-01-01" }
             };
         }
 

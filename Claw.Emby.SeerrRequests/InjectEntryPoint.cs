@@ -4,6 +4,7 @@ using System.Text;
 using System.Threading;
 using Claw.Emby.SeerrRequests.Core;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Net;
 using MediaBrowser.Controller.Plugins;
 using MediaBrowser.Model.Logging;
 
@@ -27,12 +28,13 @@ namespace Claw.Emby.SeerrRequests
         private Timer _recheck;
 
         // SimpleInjector (Emby 4.10) requires exactly one public constructor.
-        public InjectEntryPoint(IUserManager userManager, ILibraryManager library, ILogManager logManager)
+        public InjectEntryPoint(IUserManager userManager, ILibraryManager library, ILogManager logManager, IAuthorizationContext auth)
         {
             Instance = this;
             if (userManager != null) SeerrServices.Users = userManager;
             if (library != null) SeerrServices.Library = library;
             if (logManager != null) SeerrServices.Logs = logManager;
+            if (auth != null) SeerrServices.Auth = auth;
             _logger = logManager != null ? logManager.GetLogger("SeerrRequests") : null;
         }
 

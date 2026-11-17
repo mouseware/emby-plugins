@@ -212,6 +212,7 @@ namespace Claw.Emby.SeerrRequests.Api
             var cfg = Config();
             var user = CurrentUser();
             var can = cfg.Enabled && user != null && Eligibility.UserCanSee(cfg, user.Id.ToString(), user.Name, IsAdmin(user));
+            Info("Seerr Requests: Info CanRequest=" + can + " enabled=" + cfg.Enabled + " user=" + (user != null ? user.Name : "none") + ".");
             return new SeerrInfoDto
             {
                 Enabled = cfg.Enabled,
@@ -456,6 +457,16 @@ namespace Claw.Emby.SeerrRequests.Api
             catch { /* optional */ }
             try
             {
+                var chans = library.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "Channel" }, Recursive = true });
+                if (chans != null) foreach (var it in chans)
+                {
+                    if (it == null) continue;
+                    Add(it.Id.ToString(), it.Name, "channel");
+                }
+            }
+            catch { /* optional */ }
+            try
+            {
                 var root = library.GetUserRootFolder();
                 if (root != null)
                 {
@@ -598,7 +609,7 @@ namespace Claw.Emby.SeerrRequests.Api
                 return Hide(dto, Eligibility.NoPermissionMessage);
             if (!Eligibility.ItemEligible(item))
                 return Hide(dto, Eligibility.NotEligibleMessage);
-            if (!Eligibility.LibraryAllowed(cfg, item.LibraryId))
+            if (!Eligibility.LibraryAllowed(cfg, item))
                 return Hide(dto, Eligibility.LibraryMessage);
             if (!IsConfigured(cfg))
             {
@@ -696,9 +707,11 @@ namespace Claw.Emby.SeerrRequests.Api
 
         RequestItem Describe(string id)
         {
-            if (string.IsNullOrWhiteSpace(id) || Library == null) return null;
+            if (string.IsNullOrWhiteSpace(id)) return null;
+            var library = Libraries();
+            if (library == null) return null;
             BaseItem item = null;
-            try { item = Library.GetItemById(ParseId(id)); } catch { }
+            try { item = library.GetItemById(ParseId(id)); } catch { }
             if (item == null) return null;
             return FromBaseItem(item);
         }
@@ -723,7 +736,8 @@ namespace Claw.Emby.SeerrRequests.Api
                 Tmdb = Pid(src, "Tmdb", "TheMovieDb", "TheMoviesDb"),
                 Tvdb = Pid(src, "Tvdb", "TheTVDB", "TvdbId"),
                 Imdb = Pid(src, "Imdb", "IMDB"),
-                LibraryId = LibraryIdOf(item)
+                LibraryId = LibraryIdOf(item),
+                ChannelId = ChannelIdOf(item)
             };
             if (season != null)
             {
@@ -753,8 +767,26 @@ namespace Claw.Emby.SeerrRequests.Api
         static int MediaCount(BaseItem item)
         {
             if (item == null) return 0;
-            if (!string.IsNullOrWhiteSpace(item.Path) && item.LocationType != LocationType.Virtual) return 1;
+            if (!string.IsNullOrWhiteSpace(item.Path)
+                && !RequestItem.IsRemotePath(item.Path)
+                && item.LocationType != LocationType.Virtual) return 1;
             return 0;
+        }
+
+        static string ChannelIdOf(BaseItem item)
+        {
+            if (item == null) return null;
+            try
+            {
+                var p = item.GetType().GetProperty("ChannelId");
+                if (p == null) return null;
+                var v = p.GetValue(item, null);
+                if (v == null) return null;
+                var s = v.ToString();
+                if (string.IsNullOrWhiteSpace(s) || s == Guid.Empty.ToString() || s == "0") return null;
+                return s;
+            }
+            catch { return null; }
         }
 
         static string LibraryIdOf(BaseItem item)
@@ -802,8 +834,18 @@ namespace Claw.Emby.SeerrRequests.Api
         {
             try
             {
-                if (Auth == null || Request == null) return null;
-                return Auth.GetAuthorizationInfo(Request)?.User;
+                var auth = SeerrServices.ResolveAuth(Auth);
+                if (auth == null || Request == null) return null;
+                var info = auth.GetAuthorizationInfo(Request);
+                if (info == null) return null;
+                if (info.User != null) return info.User;
+                var um = Users();
+                if (um == null) return null;
+                if (info.UserId != 0)
+                {
+                    try { return um.GetUserById(info.UserId); } catch { }
+                }
+                return null;
             }
             catch { return null; }
         }

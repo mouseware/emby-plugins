@@ -48,13 +48,23 @@ namespace Claw.Emby.SeerrRequests.Core
         public string Tvdb { get; set; }
         public string Imdb { get; set; }
         public string LibraryId { get; set; }
+        public string ChannelId { get; set; }
         public string SeriesId { get; set; }
         public int? SeasonNumber { get; set; }
 
         public bool HasLocalMedia =>
             !string.IsNullOrWhiteSpace(Path)
+            && !IsRemotePath(Path)
             && !string.Equals(LocationType, "Virtual", StringComparison.OrdinalIgnoreCase)
             && MediaSourceCount > 0;
+
+        public static bool IsRemotePath(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            var p = path.Trim();
+            return p.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                || p.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     public class SeerrUserInfo

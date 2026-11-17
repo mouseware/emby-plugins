@@ -19,9 +19,17 @@ namespace Claw.Emby.SeerrRequests.Core
         public static bool IsTrailer(RequestItem item)
         {
             if (item == null) return false;
-            if (string.Equals(item.Type, "Trailer", StringComparison.OrdinalIgnoreCase)) return true;
-            return string.Equals(item.ExtraType, "Trailer", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(item.ExtraType, "TrailerOf", StringComparison.OrdinalIgnoreCase);
+            if (TypeIs(item.Type, "Trailer", "ChannelVideoItem")) return true;
+            if (TypeIs(item.ExtraType, "Trailer", "TrailerOf")) return true;
+            return !string.IsNullOrWhiteSpace(item.ChannelId);
+        }
+
+        static bool TypeIs(string value, params string[] names)
+        {
+            if (string.IsNullOrWhiteSpace(value) || names == null) return false;
+            foreach (var n in names)
+                if (string.Equals(value, n, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
 
         public static bool IsMovieOrShow(RequestItem item)
@@ -67,12 +75,20 @@ namespace Claw.Emby.SeerrRequests.Core
             return ContainsId(list, libraryId);
         }
 
+        /// <summary>Trailers and channel items stay requestable even if the library allow-list omits the Trailers channel.</summary>
+        public static bool LibraryAllowed(PluginConfiguration cfg, RequestItem item)
+        {
+            if (IsTrailer(item)) return true;
+            if (item != null && LibraryAllowed(cfg, item.ChannelId)) return true;
+            return LibraryAllowed(cfg, item != null ? item.LibraryId : null);
+        }
+
         public static bool MenuVisible(PluginConfiguration cfg, RequestItem item, string userId, string userName, bool isAdmin)
         {
             if (cfg == null || !cfg.Enabled) return false;
             if (!UserCanSee(cfg, userId, userName, isAdmin)) return false;
             if (!ItemEligible(item)) return false;
-            return LibraryAllowed(cfg, item != null ? item.LibraryId : null);
+            return LibraryAllowed(cfg, item);
         }
 
         public static string MediaTypeOf(RequestItem item)
