@@ -181,14 +181,43 @@ define([], function () {
       });
     }
 
+    function boxChecked(el) {
+      if (!el) return false;
+      if (el.checked === true || el.checked === false) return !!el.checked;
+      var inner = el.querySelector && el.querySelector("input[type=checkbox]");
+      return !!(inner && inner.checked);
+    }
+    function showBox(el, show, display) {
+      if (!el) return;
+      el.hidden = !show;
+      el.style.display = show ? (display || "") : "none";
+    }
+    function bindToggle(el, fn) {
+      if (!el) return;
+      el.addEventListener("change", fn);
+      el.addEventListener("input", fn);
+      el.addEventListener("click", function () { setTimeout(fn, 0); });
+      var lab = el.closest ? el.closest("label") : el.parentNode;
+      if (lab && lab !== el) lab.addEventListener("click", function () { setTimeout(fn, 0); });
+    }
+
     function renderLibs() {
-      var box = q("#srLibs"); box.innerHTML = "";
-      var all = q("#srAllLibs").checked;
-      box.style.display = all ? "none" : "";
+      var box = q("#srLibs");
+      if (!box) return;
+      var all = boxChecked(q("#srAllLibs"));
+      showBox(box, !all, "grid");
+      box.innerHTML = "";
+      if (all) return;
       var picked = (S.cfg && S.cfg.AllowedLibraryIds) || [];
-      (S.libs || []).forEach(function (lib) {
+      var libs = S.libs || [];
+      if (!libs.length) {
+        box.innerHTML = '<div class="sr-empty">No libraries were returned. Leave &quot;Every library&quot; checked, or reopen this page after the plugin is updated.</div>';
+        return;
+      }
+      libs.forEach(function (lib) {
+        if (!lib) return;
         var lab = document.createElement("label");
-        lab.innerHTML = '<input type="checkbox" class="sr-lib" data-id="' + esc(lib.Id) + '"' + (picked.indexOf(lib.Id) >= 0 ? " checked" : "") + " /> <span>" + esc(lib.Name) + (lib.Type ? " <span class=\"sr-dim\">(" + esc(lib.Type) + ")</span>" : "") + "</span>";
+        lab.innerHTML = '<input type="checkbox" class="sr-lib" data-id="' + esc(lib.Id || "") + '"' + (picked.indexOf(lib.Id) >= 0 ? " checked" : "") + " /> <span>" + esc(lib.Name) + (lib.Type ? " <span class=\"sr-dim\">(" + esc(lib.Type) + ")</span>" : "") + "</span>";
         box.appendChild(lab);
       });
     }
@@ -256,7 +285,7 @@ define([], function () {
       return ids;
     }
     function readLibs() {
-      if (q("#srAllLibs").checked) return [];
+      if (boxChecked(q("#srAllLibs"))) return [];
       var ids = [];
       Array.prototype.forEach.call(view.querySelectorAll(".sr-lib:checked"), function (c) { ids.push(c.getAttribute("data-id")); });
       return ids;
@@ -326,7 +355,7 @@ define([], function () {
       b.addEventListener("click", function () { showTab(b.getAttribute("data-tab")); });
     });
     q("#srVis").addEventListener("change", visChanged);
-    q("#srAllLibs").addEventListener("change", renderLibs);
+    bindToggle(q("#srAllLibs"), renderLibs);
     q("#srActFilter").addEventListener("input", renderActivity);
     q("#srTest").addEventListener("click", testConnection);
     q(".sr-settings-form").addEventListener("submit", saveSettings);

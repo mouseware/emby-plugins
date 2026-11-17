@@ -51,7 +51,7 @@ const ROOT = process.env.NEW || path.resolve(__dirname, "../..");
   await p.$eval('.sr-tab[data-tab=general]', e => e.click());
   ok(await p.$eval(".sr-panel.sr-on", e => e.getAttribute("data-panel")) === "general", "General tab shows the general panel");
   ok(await p.$eval("#srEnabled", e => e.checked) === true, "Enable plugin is on");
-  ok(await p.$eval(".sr-version", e => e.textContent) === "1.0.1.0", "About shows version 1.0.1.0");
+  ok(await p.$eval(".sr-version", e => e.textContent) === "1.0.2.0", "About shows version 1.0.2.0");
   ok((await p.$eval(".sr-script", e => e.textContent)).indexOf("claw-seerr-requests.js") >= 0, "About mentions the inject script");
   ok((await p.$eval('.sr-about a', e => e.getAttribute("href")||"")).indexOf("github.com/mouseware/emby-plugins") >= 0, "About links to the GitHub repo");
 
@@ -68,6 +68,7 @@ const ROOT = process.env.NEW || path.resolve(__dirname, "../..");
   await p.$eval("#srAllLibs", e => { e.checked = false; e.dispatchEvent(new Event("change", { bubbles: true })); });
   const libNames = await p.$$eval("#srLibs label", a => a.map(x => x.textContent));
   ok(libNames.join(" ").indexOf("Movies") >= 0 && libNames.join(" ").indexOf("Trailers") >= 0, "library list includes Movies and Trailers");
+  ok(await p.$eval("#srLibs", e => !e.hidden && getComputedStyle(e).display !== "none" && e.querySelectorAll("input.sr-lib").length >= 2), "library list is visible (not display:none) when Every library is off");
 
   ok(!p.errs.length, "no page errors " + p.errs.join("|"));
 

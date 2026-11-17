@@ -6,7 +6,7 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); c ? P++ : F++; 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const ROOT = process.env.NEW || path.resolve(__dirname, "../..");
 
-const inject = fs.readFileSync(path.join(ROOT, "Inject/claw-seerr-requests.js"), "utf8").replace(/__PLUGIN_VERSION__/g, "1.0.1.0");
+const inject = fs.readFileSync(path.join(ROOT, "Inject/claw-seerr-requests.js"), "utf8").replace(/__PLUGIN_VERSION__/g, "1.0.2.0");
 
 const statuses = {
   trailerOwned: { Title: "The Sample Club", Year: 1999, MediaType: "movie", Status: "Available", CanRequest: false, Visible: true, Message: "This title is already available in Seerr.", Seasons: [] },
@@ -40,7 +40,7 @@ window.__posted = [];
 window.ApiClient = {
   getUrl: function(p,q){ var u="/emby/"+p; if(q){ u+="?"+Object.keys(q).map(function(k){return k+"="+encodeURIComponent(q[k]);}).join("&"); } return u; },
   getJSON: function(u){
-    if (u.indexOf("Info")>=0) return Promise.resolve({ Enabled:true, CanRequest:true, Version:"1.0.1.0", MenuName:"Request this now" });
+    if (u.indexOf("Info")>=0) return Promise.resolve({ Enabled:true, CanRequest:true, Version:"1.0.2.0", MenuName:"Request this now" });
     var title = (u.match(/Id=([^&]+)/)||[])[1] || "";
     title = decodeURIComponent(title);
     var map = window.__statusMap || {};
@@ -77,7 +77,7 @@ fs.writeFileSync(file, html);
   const person = { Id: "p1", Name: "Someone", Type: "Person" };
   const series = { Id: "s1", Name: "Chemistry Set", Type: "Series", LocationType: "Virtual" };
 
-  ok(await p.evaluate(() => !!(window.__clawSeerrRequests && window.__clawSeerrRequests.version === "1.0.1.0")), "inject loaded with plugin version");
+  ok(await p.evaluate(() => !!(window.__clawSeerrRequests && window.__clawSeerrRequests.version === "1.0.2.0")), "inject loaded with plugin version");
   const c1 = await cmds(trailer);
   ok(c1.length === 1 && c1[0].name === "Request this now" && c1[0].id === "claw-seerr-request", "trailer shows Request this now");
   const c2 = await cmds(owned);

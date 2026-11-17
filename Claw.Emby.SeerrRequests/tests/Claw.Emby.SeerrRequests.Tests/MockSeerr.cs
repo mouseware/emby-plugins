@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Text.Json;
 using Claw.Emby.SeerrRequests.Core;
@@ -14,6 +15,12 @@ namespace Claw.Emby.SeerrRequests.Tests
         public string LastBody { get; private set; }
         public bool LastSentKey { get; private set; }
         public string LastUser { get; private set; }
+
+        /// <summary>If greater than 0, GET /api/v1/user honours skip/take but never returns more than this many rows per page (Seerr default is 10).</summary>
+        public int UserPageCap { get; set; }
+
+        /// <summary>Optional extra roster for paging tests. When null, the built-in three-user list is used.</summary>
+        public object[] UserRoster { get; set; }
         public int LastKeyLength { get; private set; }
         public List<string> Calls { get; } = new List<string>();
 
@@ -32,7 +39,7 @@ namespace Claw.Emby.SeerrRequests.Tests
             var path = url ?? "";
             var q = path.IndexOf('?');
             var pathOnly = q >= 0 ? path.Substring(0, q) : path;
-            Calls.Add(method + " " + pathOnly + (string.IsNullOrEmpty(asUserId) ? "" : " user=" + asUserId));
+            Calls.Add(method + " " + path + (string.IsNullOrEmpty(asUserId) ? "" : " user=" + asUserId));
 
             if (StatusCodeOverride != 0)
                 return new SeerrHttpResponse { Status = StatusCodeOverride, Error = "forced " + StatusCodeOverride };
@@ -55,7 +62,7 @@ namespace Claw.Emby.SeerrRequests.Tests
             }
 
             if (pathOnly.EndsWith("/api/v1/user", StringComparison.OrdinalIgnoreCase) || pathOnly.IndexOf("/api/v1/user?", StringComparison.OrdinalIgnoreCase) >= 0)
-                return Ok(new { results = Users(), pageInfo = new { results = 3, page = 1 } });
+                return UserPage(path);
 
             if (pathOnly.IndexOf("/api/v1/movie/", StringComparison.OrdinalIgnoreCase) >= 0)
                 return Movie(int.Parse(pathOnly.Substring(pathOnly.LastIndexOf('/') + 1)));
@@ -86,6 +93,24 @@ namespace Claw.Emby.SeerrRequests.Tests
             new { id = 7, displayName = "Riley Rivera", email = "riley@example.test", jellyfinUserId = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", permissions = 0 },
             new { id = 8, displayName = "Sam Patel", email = "sam@example.test", jellyfinUserId = (string)null, permissions = 0 }
         };
+
+        SeerrHttpResponse UserPage(string pathAndQuery)
+        {
+            var all = UserRoster ?? Users();
+            var take = QueryInt(pathAndQuery, "take", all.Length);
+            var skip = QueryInt(pathAndQuery, "skip", 0);
+            if (UserPageCap > 0 && take > UserPageCap) take = UserPageCap;
+            if (take < 0) take = 0;
+            if (skip < 0) skip = 0;
+            var slice = all.Skip(skip).Take(take).ToArray();
+            return Ok(new { results = slice, pageInfo = new { pageSize = take, page = take == 0 ? 1 : (skip / Math.Max(take, 1)) + 1, results = all.Length } });
+        }
+
+        static int QueryInt(string url, string name, int fallback)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(url ?? "", "[?&]" + name + "=(\\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            return m.Success ? int.Parse(m.Groups[1].Value) : fallback;
+        }
 
         static object FindByJellyfin(string id)
         {

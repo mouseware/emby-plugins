@@ -8,6 +8,7 @@ using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Net;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Logging;
+using MediaBrowser.Model.Querying;
 using MediaBrowser.Model.Services;
 
 namespace Claw.Emby.SeerrRequests.Api
@@ -344,18 +345,14 @@ namespace Claw.Emby.SeerrRequests.Api
         {
             var cfg = Config();
             var dto = new PeopleDto();
-            if (UserManager != null)
+            foreach (var u in ListEmbyUsers())
             {
-                foreach (var u in UserManager.Users)
+                dto.EmbyUsers.Add(new EmbyUserRow
                 {
-                    if (u == null) continue;
-                    dto.EmbyUsers.Add(new EmbyUserRow
-                    {
-                        Id = u.Id.ToString(),
-                        Name = u.Name,
-                        IsAdmin = IsAdmin(u)
-                    });
-                }
+                    Id = u.Id.ToString(),
+                    Name = u.Name,
+                    IsAdmin = IsAdmin(u)
+                });
             }
             if (!IsConfigured(cfg))
             {
@@ -385,6 +382,18 @@ namespace Claw.Emby.SeerrRequests.Api
         public object Get(GetSeerrLibraries r)
         {
             var dto = new LibrariesDto();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            void Add(string id, string name, string type)
+            {
+                if (string.IsNullOrWhiteSpace(id) || !seen.Add(id.Trim())) return;
+                dto.Items.Add(new LibraryRow
+                {
+                    Id = id.Trim(),
+                    Name = string.IsNullOrWhiteSpace(name) ? id.Trim() : name,
+                    Type = string.IsNullOrWhiteSpace(type) ? "mixed" : type
+                });
+            }
+
             if (Library == null) return dto;
             try
             {
@@ -392,23 +401,82 @@ namespace Claw.Emby.SeerrRequests.Api
                 if (folders != null) foreach (var vf in folders)
                 {
                     if (vf == null) continue;
-                    dto.Items.Add(new LibraryRow { Id = vf.ItemId, Name = vf.Name, Type = vf.CollectionType ?? "mixed" });
+                    Add(FirstId(vf.ItemId, vf.Id, vf.Guid), vf.Name, vf.CollectionType);
                 }
             }
             catch { /* older servers */ }
+            try
+            {
+                var cols = Library.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "CollectionFolder" }, Recursive = false });
+                if (cols != null) foreach (var it in cols)
+                {
+                    if (it == null) continue;
+                    Add(it.Id.ToString(), it.Name, "library");
+                }
+            }
+            catch { /* optional */ }
+            try
+            {
+                var root = Library.GetUserRootFolder();
+                if (root != null)
+                {
+                    var kids = root.GetChildren(new InternalItemsQuery()) ?? Array.Empty<BaseItem>();
+                    foreach (var it in kids)
+                    {
+                        if (it == null) continue;
+                        Add(it.Id.ToString(), it.Name, it.GetClientTypeName() ?? "folder");
+                    }
+                }
+            }
+            catch { /* optional */ }
             try
             {
                 var channels = Library.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "Channel" }, Recursive = false }) ?? Array.Empty<BaseItem>();
                 foreach (var ch in channels)
                 {
                     if (ch == null) continue;
-                    var id = ch.Id.ToString();
-                    if (dto.Items.Any(x => string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase))) continue;
-                    dto.Items.Add(new LibraryRow { Id = id, Name = ch.Name, Type = "Channel" });
+                    Add(ch.Id.ToString(), ch.Name, "Channel");
                 }
             }
             catch { /* optional */ }
             return dto;
+        }
+
+        static string FirstId(params string[] ids)
+        {
+            if (ids == null) return null;
+            foreach (var s in ids)
+                if (!string.IsNullOrWhiteSpace(s)) return s.Trim();
+            return null;
+        }
+
+        List<User> ListEmbyUsers()
+        {
+            var list = new List<User>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            void Take(IEnumerable<User> users)
+            {
+                if (users == null) return;
+                foreach (var u in users)
+                {
+                    if (u == null) continue;
+                    var id = u.Id.ToString();
+                    if (string.IsNullOrEmpty(id) || !seen.Add(id)) continue;
+                    list.Add(u);
+                }
+            }
+
+            if (UserManager != null)
+            {
+                try { Take(UserManager.GetUserList(new UserQuery())); } catch { /* fall back */ }
+                // Hidden-from-login admins are easy to miss if the default query omits IsHidden.
+                try { Take(UserManager.GetUserList(new UserQuery { IsHidden = true })); } catch { /* optional */ }
+                try { Take(UserManager.Users); } catch { /* obsolete path */ }
+            }
+            try { Take(new[] { CurrentUser() }); } catch { /* optional */ }
+
+            list.Sort((a, b) => string.Compare(a != null ? a.Name : null, b != null ? b.Name : null, StringComparison.OrdinalIgnoreCase));
+            return list;
         }
 
         ItemStatusDto BuildStatus(PluginConfiguration cfg, User user, RequestItem item)

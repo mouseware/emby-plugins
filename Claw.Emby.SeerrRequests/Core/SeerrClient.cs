@@ -56,19 +56,58 @@ namespace Claw.Emby.SeerrRequests.Core
         public List<SeerrUserInfo> ListUsers()
         {
             var list = new List<SeerrUserInfo>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var skip = 0;
-            const int take = 100;
-            for (var page = 0; page < 20; page++)
+            const int ask = 100;
+            for (var page = 0; page < 50; page++)
             {
-                var r = Call("GET", "/api/v1/user?take=" + take + "&skip=" + skip, null, true, null);
+                var r = Call("GET", "/api/v1/user?take=" + ask + "&skip=" + skip, null, true, null);
                 if (r.Status != 200) break;
                 var doc = ParseJson(r.Body);
                 var batch = UsersFrom(doc);
-                list.AddRange(batch);
-                if (batch.Count < take) break;
-                skip += take;
+                foreach (var u in batch)
+                {
+                    if (u == null || string.IsNullOrEmpty(u.Id) || !seen.Add(u.Id)) continue;
+                    list.Add(u);
+                }
+                // Seerr's default (and sometimes max) page size is 10. Never treat
+                // "fewer than we asked for" as the end of the list — use pageInfo or the actual batch size.
+                var step = PageTake(doc, batch.Count, ask);
+                if (step <= 0) break;
+                skip += step;
+                if (batch.Count == 0) break;
+                var total = PageTotal(doc);
+                if (total != null && skip >= total.Value) break;
+                if (batch.Count < step) break;
             }
+
+            // The API-key owner is not always included in GET /api/v1/user (local / Plex-linked accounts).
+            try
+            {
+                var me = GetMe();
+                if (me != null && !string.IsNullOrEmpty(me.Id) && seen.Add(me.Id))
+                    list.Insert(0, me);
+            }
+            catch { /* listing should still return whoever we have */ }
+
             return list;
+        }
+
+        static int PageTake(JsonElement doc, int batchCount, int requested)
+        {
+            if (doc.ValueKind == JsonValueKind.Object && doc.TryGetProperty("pageInfo", out var p) && p.ValueKind == JsonValueKind.Object)
+            {
+                var size = Int(p, "pageSize") ?? Int(p, "resultsPerPage") ?? Int(p, "take");
+                if (size != null && size.Value > 0) return size.Value;
+            }
+            if (batchCount > 0 && batchCount < requested) return batchCount;
+            return requested > 0 ? requested : Math.Max(batchCount, 1);
+        }
+
+        static int? PageTotal(JsonElement doc)
+        {
+            if (doc.ValueKind != JsonValueKind.Object || !doc.TryGetProperty("pageInfo", out var p) || p.ValueKind != JsonValueKind.Object) return null;
+            return Int(p, "results") ?? Int(p, "total") ?? Int(p, "totalResults");
         }
 
         public SeerrUserInfo GetUserByJellyfinId(string embyOrJellyfinUserId)

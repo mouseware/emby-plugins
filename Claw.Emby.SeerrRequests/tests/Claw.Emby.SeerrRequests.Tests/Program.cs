@@ -216,6 +216,14 @@ Ok(Eligibility.NotConfiguredMessage.IndexOf("isn't set up yet", StringComparison
 
         var users = client.ListUsers();
         Ok(users.Count == 3 && users.Any(u => u.Id == "7" && u.JellyfinUserId != null), "list users returns the fake roster");
+        var paged = new MockSeerr { UserPageCap = 10 };
+        var roster = new List<object>();
+        for (var i = 2; i <= 16; i++) roster.Add(new { id = i, displayName = "Seerr User " + i, email = "u" + i + "@example.test", jellyfinUserId = (string)null, permissions = 0 });
+        paged.UserRoster = roster.ToArray(); // 15 users, owner (id 1) is only on /auth/me
+        var pagedClient = new SeerrClient("https://seerr.example.test/", MockSeerr.FakeKey, paged);
+        var pagedUsers = pagedClient.ListUsers();
+        Ok(pagedUsers.Count == 16 && pagedUsers.Any(u => u.Id == "1" && u.DisplayName == "Admin Fay"), "pages past Seerr's default take=10 and includes the API-key owner from /auth/me");
+        Ok(paged.Calls.Any(c => c.IndexOf("/api/v1/user?take=100&skip=10", StringComparison.OrdinalIgnoreCase) >= 0), "second user page is requested at skip=10");
 
         var byJf = client.GetUserByJellyfinId("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
         Ok(byJf != null && byJf.Id == "7", "GET /user/jellyfin/{id} auto-match endpoint");
