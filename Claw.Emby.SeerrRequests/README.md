@@ -7,7 +7,7 @@ Adds **Request this now** to the item "…" menu on trailers and on movies or sh
 - **Status first:** the dialog shows Available, Requested, Pending, Declined, Partially available, Blocklisted or None. Available, Pending and Requested movies cannot be requested again. Declined titles may be re-requested. For TV, a season picker is offered (all seasons, or individual seasons that are still missing).
 - **Who it is sent as:** every request is made server-side with the Seerr API key plus `X-API-User` of the matched Seerr user. The plugin never puts a `userId` in the request body, and it never falls back to the Seerr admin.
 - **Matching:** a manual override in Settings always wins. Otherwise the plugin auto-matches on the Emby/Jellyfin user id stored in Seerr (GUID, dash and case insensitive). Matching an admin account is allowed only when that Emby user really is that Seerr account. Unmatched users see: "Your Emby account is not linked to a Seerr user. Ask an administrator to add a mapping under Seerr Requests → Settings. Requests are never sent as the Seerr admin."
-- **Settings:** Seerr URL (default `http://192.168.1.237:5055`; the public address is `https://request.christopherlaw.com`), a masked API key that is never shown in full and never written to the Emby log, **Test connection**, a user-mapping table, and visibility rules (everyone, administrators, or an allowlist of users, plus optional library / Trailers-channel limits).
+- **Settings:** Seerr URL (no default: leave it blank and enter your own Seerr address, for example `http://seerr.local:5055`), a masked API key that is never shown in full and never written to the Emby log, **Test connection**, a user-mapping table, and visibility rules (everyone, administrators, or an allowlist of users, plus optional library / Trailers-channel limits).
 - **Activity:** a log of who requested what, when, and the result (newest first, last 500). Filterable; columns are resizable.
 - **General:** an **Enable plugin** switch and About (version 1.0.7.0, injected script `claw-seerr-requests.js`, GitHub link). Switching the plugin off hides **Request this now** and refuses new requests. Existing settings, mappings and activity are kept.
 - **Test connection** calls Seerr's public `GET /api/v1/status` (no key). When a key is saved, it also checks `GET /api/v1/auth/me` as that key, still without logging it.
@@ -33,7 +33,7 @@ Dashboard → Plugins → Seerr Requests (or the add_to_queue menu icon). The it
 Unit tests use an in-process mock Seerr (`ISeerrTransport`) and fake users and titles only. From the test project:
 
 ```powershell
-cd E:\Apps\Emby-plugins\Claw.Emby.SeerrRequests\tests\Claw.Emby.SeerrRequests.Tests
+cd <repo>\Claw.Emby.SeerrRequests\tests\Claw.Emby.SeerrRequests.Tests
 dotnet run -c Release
 ```
 

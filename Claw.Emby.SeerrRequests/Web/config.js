@@ -248,7 +248,7 @@ define([], function () {
     function applyCfg(c) {
       S.cfg = normalizeCfg(c);
       q("#srEnabled").checked = S.cfg.Enabled !== false;
-      q("#srUrl").value = S.cfg.SeerrUrl || "http://192.168.1.237:5055";
+      q("#srUrl").value = S.cfg.SeerrUrl || "";
       q("#srKey").value = S.cfg.ApiKey || "";
       q("#srKey").setAttribute("data-set", S.cfg.ApiKeySet ? "1" : "0");
       q("#srVis").value = S.cfg.VisibilityMode || "all";

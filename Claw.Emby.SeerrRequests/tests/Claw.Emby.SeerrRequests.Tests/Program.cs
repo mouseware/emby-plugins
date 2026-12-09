@@ -59,10 +59,10 @@ class Program
 
     static void UrlAndKey()
     {
-        Ok(SeerrClient.NormalizeUrl("http://192.168.1.237:5055/") == "http://192.168.1.237:5055", "normalize: strip trailing slash");
-        Ok(SeerrClient.NormalizeUrl("  http://192.168.1.237:5055  ") == "http://192.168.1.237:5055", "normalize: trim");
+        Ok(SeerrClient.NormalizeUrl("http://seerr.local:5055/") == "http://seerr.local:5055", "normalize: strip trailing slash");
+        Ok(SeerrClient.NormalizeUrl("  http://seerr.local:5055  ") == "http://seerr.local:5055", "normalize: trim");
         Ok(SeerrClient.ValidateUrl("") != null && SeerrClient.ValidateUrl("ftp://x") != null, "validate rejects empty and ftp");
-        Ok(SeerrClient.ValidateUrl("http://192.168.1.237:5055") == null, "validate accepts default URL");
+        Ok(SeerrClient.ValidateUrl("http://seerr.local:5055") == null, "validate accepts default URL");
 
         var key = MockSeerr.FakeKey;
         var masked = ApiKeyGuard.Mask(key);

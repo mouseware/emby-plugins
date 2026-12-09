@@ -21,7 +21,7 @@ Settings live in the Emby dashboard (**Settings → Custom Item UI**). The plugi
 
 ```powershell
 $env:Path=[Environment]::GetEnvironmentVariable('Path','Machine')+';'+[Environment]::GetEnvironmentVariable('Path','User')
-cd E:\Apps\Emby-plugins\Claw.Emby.CustomItemUI
+cd <repo>\Claw.Emby.CustomItemUI
 
 # refs\ holds copies of the Emby DLLs (MediaBrowser.Common/Controller/Model).
 # Or build against the live server instead:
@@ -33,7 +33,7 @@ Output: `bin\Release\Claw.Emby.CustomItemUI.dll`
 
 ## Install
 
-See `E:\Apps\Emby-plugins\README.md` for the full stop / copy / start sequence. In short:
+See `<repo>\README.md` for the full stop / copy / start sequence. In short:
 
 1. Stop EmbyServer **and** every embytray process, and wait until both are gone.
 2. Copy `Claw.Emby.CustomItemUI.dll` into `%APPDATA%\Emby-Server\plugins\`.

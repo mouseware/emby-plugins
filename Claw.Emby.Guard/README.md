@@ -84,7 +84,7 @@ Guard sends one Emby notification per ban, as the event **"Guard: IP address ban
 ## Build and test
 
 ```powershell
-cd E:\Apps\Emby-plugins\Claw.Emby.Guard
+cd <repo>\Claw.Emby.Guard
 dotnet build -c Release            # bin\Release\Claw.Emby.Guard.dll
 cd tests\Claw.Emby.Guard.Tests; dotnet run   # offline engine + import tests
 dotnet run -- --scan "$env:APPDATA\Emby-Server\logs"   # dry-run: what an import would find (counts only)

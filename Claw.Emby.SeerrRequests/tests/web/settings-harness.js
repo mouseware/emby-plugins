@@ -4,7 +4,7 @@ const path = require("path");
 const FAKE = {
   settings: {
     Enabled: true,
-    SeerrUrl: "http://192.168.1.237:5055",
+    SeerrUrl: "http://seerr.local:5055",
     ApiKey: "••••••••f6a4",
     ApiKeySet: true,
     VisibilityMode: "all",

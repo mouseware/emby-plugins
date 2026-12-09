@@ -38,7 +38,7 @@ the same naming Emby uses for its own auto-generated chapters. The movie's origi
 Requires the .NET 8 SDK. Emby reference DLLs are in `refs\` (copied from Emby Server 4.10). To build against an installed server instead, run `/p:EmbyServerPath=…\Emby-Server\system`.
 
 ```powershell
-cd E:\Apps\Emby-plugins\Claw.Emby.DefaultChapters
+cd <repo>\Claw.Emby.DefaultChapters
 dotnet build -c Release
 # -> bin\Release\Claw.Emby.DefaultChapters.dll  (version 1.2.0.0)
 ```

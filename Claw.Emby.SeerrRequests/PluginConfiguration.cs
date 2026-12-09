@@ -9,7 +9,7 @@ namespace Claw.Emby.SeerrRequests
         public bool Enabled { get; set; } = true;
 
         /// <summary>Seerr / Jellyseerr base URL, no trailing slash required.</summary>
-        public string SeerrUrl { get; set; } = "http://192.168.1.237:5055";
+        public string SeerrUrl { get; set; } = "";
 
         /// <summary>Seerr API key. Never logged and never returned unmasked to the web UI.</summary>
         public string ApiKey { get; set; } = "";

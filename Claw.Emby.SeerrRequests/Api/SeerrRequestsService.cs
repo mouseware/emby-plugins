@@ -1029,7 +1029,7 @@ namespace Claw.Emby.SeerrRequests.Api
             return new SettingsDto
             {
                 Enabled = cfg.Enabled,
-                SeerrUrl = string.IsNullOrWhiteSpace(cfg.SeerrUrl) ? "https://requests.christopherlaw.com" : cfg.SeerrUrl,
+                SeerrUrl = cfg.SeerrUrl ?? "",
                 ApiKey = ApiKeyGuard.Mask(cfg.ApiKey),
                 ApiKeySet = !string.IsNullOrEmpty(cfg.ApiKey),
                 VisibilityMode = NormalizeMode(cfg.VisibilityMode),

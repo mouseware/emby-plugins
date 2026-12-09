@@ -25,7 +25,7 @@ const ROOT = process.env.NEW || path.resolve(__dirname, "../..");
   const tabs = await p.$$eval(".sr-tab", a => a.map(x => x.textContent.trim()));
   ok(JSON.stringify(tabs) === JSON.stringify(["Settings", "Activity", "General"]), "three tabs: Settings, Activity, General");
   ok(await p.$eval(".sr-panel.sr-on", e => e.getAttribute("data-panel")) === "settings", "default tab is Settings");
-  ok(await p.$eval("#srUrl", e => e.value) === "http://192.168.1.237:5055", "default Seerr URL is filled in");
+  ok(await p.$eval("#srUrl", e => e.value) === "http://seerr.local:5055", "saved Seerr URL is filled in");
   const keyVal = await p.$eval("#srKey", e => e.value);
   ok(keyVal.indexOf("•") >= 0 && !/^[A-Za-z0-9_-]{8,}$/.test(keyVal), "API key field shows a mask, not a raw key");
   ok(!(await p.content()).includes("test-seerr-key-"), "page HTML does not contain a raw test key");

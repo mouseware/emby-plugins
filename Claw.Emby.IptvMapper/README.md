@@ -44,7 +44,7 @@ Everything stays inside Emby. M3U files and tuner URLs are never modified, and t
 ## Build
 
 ```powershell
-cd E:\APPS\emby-patches\Claw.Emby.IptvMapper
+cd <repo>\Claw.Emby.IptvMapper
 # refs\ holds copies of MediaBrowser.Common/Controller/Model.dll from this server.
 # Or build against live Emby: dotnet build -c Release /p:EmbyServerPath=$env:APPDATA\Emby-Server\system
 dotnet build -c Release

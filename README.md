@@ -116,7 +116,7 @@ In PowerShell:
 $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
 
 # 2. Build one project
-cd E:\Apps\Emby-plugins\Claw.Emby.CustomItemUI      # or ...\Claw.Emby.IptvMapper
+cd <repo>\Claw.Emby.CustomItemUI      # or ...\Claw.Emby.IptvMapper
 dotnet build -c Release
 
 # Optional: build against the live server's DLLs instead of refs\
@@ -127,7 +127,7 @@ dotnet build-server shutdown
 ```
 
 The output DLL lands in `<Project>\bin\Release\<Project>.dll`, for example
-`E:\Apps\Emby-plugins\Claw.Emby.CustomItemUI\bin\Release\Claw.Emby.CustomItemUI.dll`.
+`<repo>\Claw.Emby.CustomItemUI\bin\Release\Claw.Emby.CustomItemUI.dll`.
 
 Check the version:
 
@@ -147,7 +147,7 @@ Get-Process EmbyServer, embytray -ErrorAction SilentlyContinue | Stop-Process -F
 while (Get-Process EmbyServer, embytray -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 500 }
 
 # 3. Copy the DLL into the plugins folder (overwrites the old version)
-Copy-Item 'E:\Apps\Emby-plugins\Claw.Emby.CustomItemUI\bin\Release\Claw.Emby.CustomItemUI.dll' "$env:APPDATA\Emby-Server\plugins\" -Force
+Copy-Item '<repo>\Claw.Emby.CustomItemUI\bin\Release\Claw.Emby.CustomItemUI.dll' "$env:APPDATA\Emby-Server\plugins\" -Force
 #   or ...\Claw.Emby.IptvMapper\bin\Release\Claw.Emby.IptvMapper.dll
 #   or ...\Claw.Emby.Guard\bin\Release\Claw.Emby.Guard.dll  (Guard takes over Settings > Network > Remote IP filter; read Claw.Emby.Guard\README.md first)
 #   or ...\Claw.Emby.SeerrRequests\bin\Release\Claw.Emby.SeerrRequests.dll
