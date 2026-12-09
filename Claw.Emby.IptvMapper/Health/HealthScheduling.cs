@@ -59,6 +59,10 @@ namespace Claw.Emby.IptvMapper.Health
         public async Task Execute(CancellationToken cancellationToken, IProgress<double> progress)
         {
             var s = _engine.Settings;
+            if (!_engine.PluginEnabled)
+            {
+                return; // General tab: plugin disabled -> no Health schedules
+            }
             var now = DateTime.Now;
             var state = _engine.Store.LoadState();
             var today = now.ToString("yyyy-MM-dd");

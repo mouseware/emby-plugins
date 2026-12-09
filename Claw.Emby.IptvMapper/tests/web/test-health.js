@@ -38,7 +38,7 @@ const mock = 'window.__health = ' + JSON.stringify(health) + ';\nwindow.__posts 
 "  getUrl: function (p, q) { var s = Object.keys(q || {}).map(function (k) { return k + '=' + encodeURIComponent(q[k]); }).join('&'); return p + (s ? '?' + s : ''); },",
 "  getImageUrl: function(){return '';},",
 "  getJSON: function (u) { var p = u.split('?')[0];",
-"    if (p === 'IptvMapper/Channels') return Promise.reject({ status: 404 });",
+"    if (p === 'IptvMapper/Channels') return Promise.resolve({ Rows: window.__items.map(function (c, i) { var tid = i < 3 ? 'aaaa1111aaaa1111aaaa1111aaaa1111' : (i < 5 ? 'bbbb2222bbbb2222bbbb2222bbbb2222' : 'cccc3333cccc3333cccc3333cccc3333'); var tn = i < 3 ? 'Provider A' : (i < 5 ? 'Provider B' : 'Provider C'); return { Key: tid + '|name:' + c.Name.toLowerCase().replace(/[^a-z0-9]/g, ''), ItemId: c.Id, ManagementId: c.ManagementId, TunerHostId: tid, TunerName: tn, Name: c.Name, ChannelNumber: c.ChannelNumber, M3uName: c.Name, M3uTags: ['Entertainment'], ItemTags: ['Entertainment'].concat(i === 2 ? ['Offline'] : []), InLibrary: true, InTunerCache: true, SortIndex: i }; }), Tuners: [], Warnings: [] });",
 "    if (p === 'LiveTv/Manage/Channels') return Promise.resolve({ Items: window.__items, TotalRecordCount: window.__items.length });",
 "    if (p === 'Items') return Promise.resolve({ Items: window.__items.map(function (c, i) { return { Id: c.Id, TagItems: [{ Name: 'Entertainment' }].concat(i === 2 ? [{ Name: 'Offline' }] : []) }; }) });",
 "    if (p === 'LiveTv/ListingProviders' || p === 'LiveTv/ListingProviders/Available') return Promise.resolve([]);",
@@ -69,6 +69,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await p.setViewport({ width: 1500, height: 1000 });
   await p.goto(require('url').pathToFileURL(path.join(__dirname, 'health-page.html')).href);
   await sleep(1500);
+  ok(!(await p.$eval('.iptvm-mode-banner', e => e.classList.contains('iptvm-show'))), 'no fallback banner (IptvMapper/Channels mocked)');
   const tabs = await p.$$eval('.iptvm-tab', t => t.map(x => x.textContent.trim()));
   ok(tabs.join(',') === 'Channels,Health,General', 'tabs are Channels, Health, General (' + tabs.join(',') + ')');
   const chRows = await p.$$eval('.iptvm-tbody tr', t => t.map(r => ({ txt: r.textContent.replace(/\s+/g, ' '), vals: [...r.querySelectorAll('input,select')].map(i => i.value).join(' ') })));

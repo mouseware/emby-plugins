@@ -51,6 +51,9 @@ namespace Claw.Emby.IptvMapper.Health
         public HealthStore Store => _store;
         public string CurrentJob => _currentJob;
 
+        /// <summary>General tab master switch. Off = Health schedules, scans, diffs and emails are stopped.</summary>
+        public bool PluginEnabled => Plugin.Instance?.Configuration?.Enabled != false;
+
         public HealthSettings Settings
         {
             get
@@ -184,6 +187,7 @@ namespace Claw.Emby.IptvMapper.Health
 
         public async Task<DiffRun> RunDiffAsync(string trigger, CancellationToken ct, IProgress<double> progress = null)
         {
+            if (!PluginEnabled) { _logger.Info("IptvMapper.Health: lineup diff skipped - plugin disabled on the General tab."); return new DiffRun { Id = DateTime.UtcNow.Ticks.ToString(), DateUtc = DateTime.UtcNow.ToString("o"), Trigger = trigger }; }
             await _runLock.WaitAsync(ct).ConfigureAwait(false);
             _currentJob = "diff";
             try
@@ -197,9 +201,7 @@ namespace Claw.Emby.IptvMapper.Health
                     var td = new TunerDiff { TunerHostId = t.Id, TunerName = t.Name, CheckedUtc = DateTime.UtcNow.ToString("o") };
                     if (!ts.Enabled)
                     {
-                        td.Error = "tuner disabled in Health settings";
-                        td.FetchFailed = true;
-                        run.Tuners.Add(td);
+                        // Tuner disabled in Health settings: skipped entirely (no fetch-failed entry, no email trigger).
                         continue;
                     }
 
@@ -252,6 +254,7 @@ namespace Claw.Emby.IptvMapper.Health
 
         public async Task<string> RunScanAsync(string trigger, CancellationToken ct, IProgress<double> progress = null)
         {
+            if (!PluginEnabled) { return "Health scan skipped - plugin disabled on the General tab."; }
             await _runLock.WaitAsync(ct).ConfigureAwait(false);
             _currentJob = "scan";
             try
@@ -501,13 +504,31 @@ namespace Claw.Emby.IptvMapper.Health
                 changed = true;
             }
 
-            // Keep Tags locked while the plugin manages an Offline tag, so refreshes and group resets keep it.
-            if (rec.Offline && !locked.Contains(MetadataFields.Tags))
+            bool mapperTags, mapperName;
+            MapperOwnedLocks(rec.Key, out mapperTags, out mapperName);
+
+            // ---- Tags lock (keeps the Offline tag and the mapper's group through refreshes)
+            var tagsLocked = locked.Contains(MetadataFields.Tags);
+            if (HealthLockRules.ShouldAddTagsLock(rec.Offline, tagsLocked))
             {
                 locked.Add(MetadataFields.Tags);
+                rec.HealthAddedTagsLock = true;
                 changed = true;
             }
+            else if (HealthLockRules.ShouldReleaseTagsLock(rec.Offline, tagsLocked, rec.HealthAddedTagsLock, mapperTags))
+            {
+                locked.Remove(MetadataFields.Tags);
+                rec.HealthAddedTagsLock = false;
+                changed = true;
+            }
+            else if (!rec.Offline && rec.HealthAddedTagsLock)
+            {
+                // Online, but the mapper owns the Tags lock (custom group) or it is already gone: forget Health's claim.
+                rec.HealthAddedTagsLock = false;
+            }
 
+            // ---- optional name marker + Name lock
+            var markerWanted = s.AppendOfflineMarker && rec.Offline;
             if (s.AppendOfflineMarker)
             {
                 var newName = NameMarker.Apply(item.Name, s.OfflineMarker, rec.Offline);
@@ -515,10 +536,10 @@ namespace Claw.Emby.IptvMapper.Health
                 {
                     if (rec.Offline) rec.BaseName = NameMarker.Strip(item.Name, s.OfflineMarker);
                     item.Name = newName;
-                    rec.MarkerApplied = rec.Offline;
-                    if (!locked.Contains(MetadataFields.Name)) locked.Add(MetadataFields.Name);
                     changed = true;
                 }
+
+                rec.MarkerApplied = rec.Offline;
             }
             else if (rec.MarkerApplied)
             {
@@ -532,6 +553,24 @@ namespace Claw.Emby.IptvMapper.Health
                 rec.MarkerApplied = false;
             }
 
+            var nameLocked = locked.Contains(MetadataFields.Name);
+            if (HealthLockRules.ShouldAddNameLock(markerWanted, nameLocked))
+            {
+                locked.Add(MetadataFields.Name);
+                rec.HealthAddedNameLock = true;
+                changed = true;
+            }
+            else if (HealthLockRules.ShouldReleaseNameLock(markerWanted, nameLocked, rec.HealthAddedNameLock, mapperName))
+            {
+                locked.Remove(MetadataFields.Name);
+                rec.HealthAddedNameLock = false;
+                changed = true;
+            }
+            else if (!markerWanted && rec.HealthAddedNameLock)
+            {
+                rec.HealthAddedNameLock = false;
+            }
+
             if (changed)
             {
                 item.LockedFields = locked.ToArray();
@@ -541,9 +580,30 @@ namespace Claw.Emby.IptvMapper.Health
             return changed;
         }
 
+
+        /// <summary>Whether the mapper's stored overrides hold a custom group (Tags lock) or a name (Name lock) for this channel key.</summary>
+        private void MapperOwnedLocks(string key, out bool tags, out bool name)
+        {
+            tags = false;
+            name = false;
+            try
+            {
+                var overrides = Plugin.Instance?.Configuration?.Overrides;
+                if (overrides == null || string.IsNullOrEmpty(key)) return;
+                foreach (var o in overrides)
+                {
+                    if (o == null || !string.Equals(o.Key, key, StringComparison.Ordinal)) continue;
+                    if (o.Group != null) tags = true;
+                    if (o.Name != null) name = true;
+                }
+            }
+            catch { }
+        }
+
         /// <summary>Re-applies Offline tags after guide/tuner refreshes or when channels are re-created.</summary>
         public void ReapplyAll()
         {
+            if (!PluginEnabled) return;
             var s = Settings;
             var state = _store.LoadState();
             if (state.Channels.Count == 0) return;
@@ -563,9 +623,9 @@ namespace Claw.Emby.IptvMapper.Health
                 }
             }
 
+            _store.SaveState(state);
             if (n > 0)
             {
-                _store.SaveState(state);
                 _logger.Info("IptvMapper.Health: re-applied health tags/markers on " + n + " channel(s).");
             }
         }

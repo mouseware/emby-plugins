@@ -49,7 +49,7 @@ The screenshots use made-up sample data: documentation IP ranges, fake users and
 |---|---|
 | ![Channel table (number, name, group, logo, guide, enabled)](docs/screenshots/iptv-mapper/channels.png)<br/>Channel table (number, name, group, logo, guide, enabled) | ![Import preview (Merge, all channels)](docs/screenshots/iptv-mapper/import-preview.png)<br/>Import preview (Merge, all channels) |
 | ![Import preview (Replace, matching only)](docs/screenshots/iptv-mapper/import-replace.png)<br/>Import preview (Replace, matching only) | ![Export with all logos: summary with failed downloads](docs/screenshots/iptv-mapper/export-summary.png)<br/>Export with all logos: summary with failed downloads |
-| ![General tab: Enable switch, Backup, About](docs/screenshots/iptv-mapper/general.png)<br/>General tab: Enable switch, Backup, About |   |
+| ![General tab: Enable switch, Backup, About](docs/screenshots/iptv-mapper/general.png)<br/>General tab: Enable switch, Backup, About | ![Health tab (1.5.0): schedules, per-tuner throttling, offline marking, email, results, lineup history](docs/screenshots/iptv-mapper/health.png)<br/>Health tab (1.5.0) |
 
 ### Claw Default Chapters
 

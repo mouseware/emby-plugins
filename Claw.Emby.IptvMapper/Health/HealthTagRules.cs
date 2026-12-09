@@ -117,4 +117,36 @@ namespace Claw.Emby.IptvMapper.Health
             return name;
         }
     }
+
+
+    /// <summary>
+    /// Lock ownership for the fields Channel Health locks (Tags for the Offline tag, Name for the optional marker).
+    /// Health records the locks it added itself; it only releases those, and never a lock the mapper/user owns.
+    /// </summary>
+    public static class HealthLockRules
+    {
+        /// <summary>Offline and Tags not locked yet: Health adds the Tags lock.</summary>
+        public static bool ShouldAddTagsLock(bool offline, bool tagsLocked)
+        {
+            return offline && !tagsLocked;
+        }
+
+        /// <summary>Back online: release the Tags lock only if Health added it and the mapper has no custom group for the channel.</summary>
+        public static bool ShouldReleaseTagsLock(bool offline, bool tagsLocked, bool healthAddedTagsLock, bool mapperOwnsTagsLock)
+        {
+            return !offline && tagsLocked && healthAddedTagsLock && !mapperOwnsTagsLock;
+        }
+
+        /// <summary>Marker wanted (setting on and offline): Health adds the Name lock if missing.</summary>
+        public static bool ShouldAddNameLock(bool markerWanted, bool nameLocked)
+        {
+            return markerWanted && !nameLocked;
+        }
+
+        /// <summary>Marker not wanted (online, or marker setting turned off): release the Name lock only if Health added it and the mapper/user has no name override.</summary>
+        public static bool ShouldReleaseNameLock(bool markerWanted, bool nameLocked, bool healthAddedNameLock, bool mapperOwnsNameLock)
+        {
+            return !markerWanted && nameLocked && healthAddedNameLock && !mapperOwnsNameLock;
+        }
+    }
 }

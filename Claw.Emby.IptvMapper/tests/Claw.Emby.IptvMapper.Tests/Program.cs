@@ -26,6 +26,7 @@ class Program
         TagTests();
         FailureTests();
         MarkerTests();
+        LockRulesTests();
         SettingsTests();
         ScheduleTests();
         EmailBodyTests();
@@ -121,6 +122,21 @@ class Program
         T.Ok(d.ConsecutiveFails == 0 && !d.Offline, "Failures: success resets the counter");
     }
 
+    static void LockRulesTests()
+    {
+        T.Ok(HealthLockRules.ShouldAddTagsLock(true, false), "Locks: offline + Tags unlocked -> Health adds Tags lock");
+        T.Ok(!HealthLockRules.ShouldAddTagsLock(true, true), "Locks: offline + Tags already locked -> no claim");
+        T.Ok(!HealthLockRules.ShouldAddTagsLock(false, false), "Locks: online -> no Tags lock added");
+        T.Ok(HealthLockRules.ShouldReleaseTagsLock(false, true, true, false), "Locks: online + Health-added Tags lock -> released");
+        T.Ok(!HealthLockRules.ShouldReleaseTagsLock(false, true, true, true), "Locks: online + mapper custom group -> Tags lock kept");
+        T.Ok(!HealthLockRules.ShouldReleaseTagsLock(false, true, false, false), "Locks: online + lock not added by Health -> kept");
+        T.Ok(!HealthLockRules.ShouldReleaseTagsLock(true, true, true, false), "Locks: still offline -> Tags lock kept");
+        T.Ok(HealthLockRules.ShouldAddNameLock(true, false), "Locks: marker wanted + Name unlocked -> Health adds Name lock");
+        T.Ok(!HealthLockRules.ShouldAddNameLock(true, true), "Locks: marker wanted + Name already locked -> no claim");
+        T.Ok(HealthLockRules.ShouldReleaseNameLock(false, true, true, false), "Locks: marker not wanted + Health-added Name lock -> released");
+        T.Ok(!HealthLockRules.ShouldReleaseNameLock(false, true, true, true), "Locks: marker not wanted + mapper/user name override -> Name lock kept");
+        T.Ok(!HealthLockRules.ShouldReleaseNameLock(false, true, false, false), "Locks: Name lock not added by Health -> kept");
+    }
     static void MarkerTests()
     {
         var n = NameMarker.Apply("ESPN", " [Offline]", true);

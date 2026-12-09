@@ -23,6 +23,10 @@ namespace Claw.Emby.IptvMapper.Health
         /// <summary>Name before the optional offline marker was appended.</summary>
         public string BaseName { get; set; }
         public bool MarkerApplied { get; set; }
+        /// <summary>Health itself added the Tags lock on this channel (released by Health when back online, unless the mapper owns it).</summary>
+        public bool HealthAddedTagsLock { get; set; }
+        /// <summary>Health itself added the Name lock (for the optional marker).</summary>
+        public bool HealthAddedNameLock { get; set; }
         public long LastTtfbMs { get; set; }
     }
 

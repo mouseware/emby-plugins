@@ -241,6 +241,7 @@ namespace Claw.Emby.IptvMapper.Api
 
         public async Task<object> Post(RunIptvDiff request)
         {
+            if (!_engine.PluginEnabled) return Task.FromResult<object>(new HealthActionResult { Ok = false, Message = "IPTV Channel Mapper is disabled on the General tab." });
             if (_engine.CurrentJob != null) return Task.FromResult<object>(new HealthActionResult { Ok = false, Message = "A " + _engine.CurrentJob + " job is already running." });
             var run = await _engine.RunDiffAsync("manual", CancellationToken.None).ConfigureAwait(false);
             return new HealthActionResult { Ok = true, Message = HealthEmail.DiffSubject(run) };
@@ -248,6 +249,7 @@ namespace Claw.Emby.IptvMapper.Api
 
         public Task<object> Post(RunIptvScan request)
         {
+            if (!_engine.PluginEnabled) return Task.FromResult<object>(new HealthActionResult { Ok = false, Message = "IPTV Channel Mapper is disabled on the General tab." });
             if (_engine.CurrentJob != null) return Task.FromResult<object>(new HealthActionResult { Ok = false, Message = "A " + _engine.CurrentJob + " job is already running." });
             var s = _engine.Settings;
             if (s.OnlyWhenIdle && !_engine.IsIdle()) return Task.FromResult<object>(new HealthActionResult { Ok = false, Message = "Playback is active and only-scan-when-idle is on. Try again later." });
@@ -261,6 +263,7 @@ namespace Claw.Emby.IptvMapper.Api
 
         public async Task<object> Post(SendIptvTestEmail request)
         {
+            if (!_engine.PluginEnabled) return new HealthActionResult { Ok = false, Message = "IPTV Channel Mapper is disabled on the General tab." };
             var s = _engine.Settings;
             var r = await HealthEmail.SendAsync(s.Email, "IPTV Channel Mapper - test email", "This is a test email from the IPTV Channel Mapper Channel Health feature.\r\nSent " + DateTime.Now.ToString("yyyy-MM-dd HH:mm") + " (server local time).").ConfigureAwait(false);
             return new HealthActionResult { Ok = r.Sent, Message = r.Message };
