@@ -123,6 +123,13 @@
 .iptvMapperPage .iptvm-tabs{display:flex;gap:.3em;border-bottom:1px solid rgba(128,128,128,.3);margin:.4em 0 .8em}
 .iptvMapperPage .iptvm-tab{font:inherit;color:inherit;background:none;border:0;border-bottom:2px solid transparent;padding:.55em 1.1em;cursor:pointer;opacity:.7}
 .iptvMapperPage .iptvm-tab.iptvm-tab-on{opacity:1;border-bottom-color:#52b54b}
+    .iptvMapperPage .iptvm-h-grid{display:grid;grid-template-columns:max-content 1fr;gap:.45em 1em;align-items:center;margin:.3em 0 .6em}
+    .iptvMapperPage .iptvm-health h3{margin:1.1em 0 .4em}
+    .iptvMapperPage .iptvm-health .iptvm-wrap{height:auto;max-height:26em;min-height:0}
+    .iptvMapperPage .iptvm-health input[type=time],.iptvMapperPage .iptvm-health input[type=number],.iptvMapperPage .iptvm-health input[type=text],.iptvMapperPage .iptvm-health input[type=password]{color-scheme:dark;background:rgba(255,255,255,.06);border:1px solid rgba(128,128,128,.35);border-radius:.25em;padding:.25em .45em}
+    .iptvMapperPage .iptvm-health input[type=time]{width:9em}
+    .iptvMapperPage .iptvm-health .iptvm-h-grid>input[type=text],.iptvMapperPage .iptvm-health .iptvm-h-grid>input[type=password]{max-width:28em}
+    .iptvMapperPage .iptvm-h-results td.iptvm-h-offline{color:#ff6b6b;font-weight:600}.iptvMapperPage .iptvm-h-results td.iptvm-h-online{color:#6fdc6a}
 .iptvMapperPage .iptvm-general-form h3{margin:1.2em 0 .5em}
 .iptvMapperPage .iptvm-gdesc{max-width:60em;margin:.3em 0 .7em}
 .iptvMapperPage .iptvm-checkline{display:flex;gap:.5em;align-items:center}
@@ -151,6 +158,7 @@
 
       <div class="iptvm-tabs" role="tablist">
         <button type="button" class="iptvm-tab iptvm-tab-on" data-itab="channels" role="tab">Channels</button>
+        <button type="button" class="iptvm-tab" data-itab="health" role="tab">Health</button>
         <button type="button" class="iptvm-tab" data-itab="general" role="tab">General</button>
       </div>
 
@@ -222,6 +230,71 @@
       </div>
       </div>
 
+            <div class="iptvm-pane" data-ipane="health" style="display:none">
+        <div class="iptvm-health">
+          <div class="iptvm-toolbar">
+            <button type="button" class="iptvm-btn iptvm-btn-primary iptvm-h-save">Save settings</button>
+            <button type="button" class="iptvm-btn iptvm-h-rundiff" title="Fetch each tuner's M3U now and compare with the previous snapshot">Run lineup diff now</button>
+            <button type="button" class="iptvm-btn iptvm-h-runscan" title="Probe enabled channels now (throttled per tuner)">Run health scan now</button>
+            <button type="button" class="iptvm-btn iptvm-h-refresh">&#x21BB; Refresh</button>
+            <span class="iptvm-small iptvm-h-msg"></span>
+          </div>
+          <div class="iptvm-small iptvm-muted iptvm-h-status"></div>
+
+          <h3>Schedules</h3>
+          <div class="iptvm-h-grid">
+            <label class="iptvm-checkline"><input type="checkbox" class="iptvm-h-diffenabled" /> Daily M3U lineup diff (adds/removes) at</label>
+            <input type="time" class="iptvm-h-difftime" />
+            <label class="iptvm-checkline"><input type="checkbox" class="iptvm-h-scanenabled" /> Daily channel health scan at</label>
+            <input type="time" class="iptvm-h-scantime" />
+            <label class="iptvm-checkline"><input type="checkbox" class="iptvm-h-idle" /> Only scan when idle (pause while anyone is playing)</label>
+            <span></span>
+          </div>
+          <div class="iptvm-small iptvm-muted iptvm-gdesc">Times are the server's local time. A background task checks every 15 minutes, so a job starts within 15 minutes after its time. The health scan only probes channels that are enabled in Emby.</div>
+
+          <h3>Tuners (throttling)</h3>
+          <div class="iptvm-wrap">
+            <table class="iptvm-table iptvm-h-tuners">
+              <thead><tr><th data-col="tuner">Tuner</th><th data-col="source">M3U source host</th><th data-col="enabled">Scan</th><th data-col="slots" title="Maximum simultaneous probes for this provider (keep below the provider's connection limit)">Parallel slots</th><th data-col="gap" title="Minimum seconds between probe starts for this tuner">Seconds between probes</th><th data-col="timeout">Timeout (s)</th><th data-col="threshold" title="Tag Offline after this many failed scans in a row; cleared after 1 success">Failures before Offline</th></tr></thead>
+              <tbody class="iptvm-h-tuners-body"></tbody>
+            </table>
+          </div>
+
+          <h3>Offline marking</h3>
+          <label class="iptvm-checkline"><input type="checkbox" checked disabled /> Add the visible tag <b>Offline</b> to offline channels (kept next to the mapper's group tag)</label>
+          <label class="iptvm-checkline"><input type="checkbox" class="iptvm-h-marker" /> Also append a marker to the channel display name:</label>
+          <input type="text" class="iptvm-h-markertext iptvm-in" maxlength="30" />
+          <label class="iptvm-checkline"><input type="checkbox" class="iptvm-h-ffprobe" /> Use ffprobe as a fallback for unclear results</label>
+
+          <h3>Email alerts (lineup changes)</h3>
+          <div class="iptvm-h-grid">
+            <label class="iptvm-checkline"><input type="checkbox" class="iptvm-h-emailenabled" /> Send email when channels are added or removed</label><span></span>
+            <label class="iptvm-checkline"><input type="checkbox" class="iptvm-h-emailnochange" /> Also send when nothing changed</label><span></span>
+            <label>SMTP server</label><span><input type="text" class="iptvm-h-smtphost iptvm-in" /> port <input type="number" class="iptvm-h-smtpport iptvm-in" min="1" max="65535" style="width:6em" /> <label class="iptvm-checkline" style="display:inline"><input type="checkbox" class="iptvm-h-starttls" /> STARTTLS</label></span>
+            <label>Username (optional)</label><input type="text" class="iptvm-h-smtpuser iptvm-in" autocomplete="off" />
+            <label>Password (optional)</label><span><input type="password" class="iptvm-h-smtppass iptvm-in" autocomplete="new-password" placeholder="(unchanged)" /> <label class="iptvm-checkline" style="display:inline"><input type="checkbox" class="iptvm-h-smtppassclear" /> clear</label></span>
+            <label>From</label><input type="text" class="iptvm-h-from iptvm-in" />
+            <label>To</label><input type="text" class="iptvm-h-to iptvm-in" />
+          </div>
+          <button type="button" class="iptvm-btn iptvm-h-testemail">Send test email</button> <span class="iptvm-small iptvm-h-emailmsg"></span>
+
+          <h3>Health results</h3>
+          <div class="iptvm-wrap">
+            <table class="iptvm-table iptvm-h-results">
+              <thead><tr><th data-col="channel">Channel</th><th data-col="tuner">Tuner</th><th data-col="status">Status</th><th data-col="last">Last check</th><th data-col="fails">Consecutive fails</th><th data-col="reason">Reason</th></tr></thead>
+              <tbody class="iptvm-h-results-body"><tr><td colspan="6" class="iptvm-empty">No health scan has run yet.</td></tr></tbody>
+            </table>
+          </div>
+
+          <h3>Lineup history (daily adds/removes)</h3>
+          <div class="iptvm-wrap">
+            <table class="iptvm-table iptvm-h-history">
+              <thead><tr><th data-col="date">Date</th><th data-col="tuner">Tuner</th><th data-col="counts">Channels</th><th data-col="added">Added</th><th data-col="removed">Removed</th></tr></thead>
+              <tbody class="iptvm-h-history-body"><tr><td colspan="5" class="iptvm-empty">No lineup diff has run yet.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
       <div class="iptvm-pane" data-ipane="general" style="display:none">
         <form class="iptvm-general-form">
           <h3>General</h3>

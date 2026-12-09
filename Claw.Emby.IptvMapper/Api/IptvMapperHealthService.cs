@@ -1,0 +1,269 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using MediaBrowser.Controller.Configuration;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Net;
+using MediaBrowser.Controller.Session;
+using MediaBrowser.Model.Logging;
+using MediaBrowser.Model.Services;
+using Claw.Emby.IptvMapper.Health;
+
+namespace Claw.Emby.IptvMapper.Api
+{
+    [Route("/IptvMapper/Health", "GET", Summary = "IPTV Channel Mapper: Channel Health status, settings, results and diff history")]
+    [Authenticated(Roles = "Admin")]
+    public class GetIptvHealth : IReturn<HealthDto> { }
+
+    [Route("/IptvMapper/Health/Settings", "POST", Summary = "IPTV Channel Mapper: save Channel Health settings")]
+    [Authenticated(Roles = "Admin")]
+    public class SaveIptvHealthSettings : HealthSettings, IReturn<HealthDto> { }
+
+    [Route("/IptvMapper/Health/RunDiff", "POST", Summary = "IPTV Channel Mapper: run the M3U lineup diff now")]
+    [Authenticated(Roles = "Admin")]
+    public class RunIptvDiff : IReturn<HealthActionResult> { }
+
+    [Route("/IptvMapper/Health/RunScan", "POST", Summary = "IPTV Channel Mapper: run the channel health scan now")]
+    [Authenticated(Roles = "Admin")]
+    public class RunIptvScan : IReturn<HealthActionResult> { }
+
+    [Route("/IptvMapper/Health/TestEmail", "POST", Summary = "IPTV Channel Mapper: send a test email with the saved email settings")]
+    [Authenticated(Roles = "Admin")]
+    public class SendIptvTestEmail : IReturn<HealthActionResult> { }
+
+    public class HealthActionResult
+    {
+        public bool Ok { get; set; }
+        public string Message { get; set; }
+    }
+
+    public class TunerInfoDto
+    {
+        public string TunerHostId { get; set; }
+        public string Name { get; set; }
+        public string SourceHost { get; set; }
+        public bool Enabled { get; set; }
+        public int Slots { get; set; }
+        public int GapSeconds { get; set; }
+        public int TimeoutSeconds { get; set; }
+        public int FailureThreshold { get; set; }
+    }
+
+    /// <summary>Settings as sent to the page: password is never included.</summary>
+    public class HealthSettingsDto
+    {
+        public bool DiffEnabled { get; set; }
+        public string DiffTime { get; set; }
+        public bool ScanEnabled { get; set; }
+        public string ScanTime { get; set; }
+        public bool OnlyWhenIdle { get; set; }
+        public bool AppendOfflineMarker { get; set; }
+        public string OfflineMarker { get; set; }
+        public bool FfprobeFallback { get; set; }
+        public bool EmailEnabled { get; set; }
+        public bool SendWhenNoChanges { get; set; }
+        public string SmtpHost { get; set; }
+        public int SmtpPort { get; set; }
+        public bool StartTls { get; set; }
+        public string SmtpUsername { get; set; }
+        public bool HasSmtpPassword { get; set; }
+        public string EmailFrom { get; set; }
+        public string EmailTo { get; set; }
+    }
+
+    public class HealthDto
+    {
+        public HealthSettingsDto Settings { get; set; }
+        public List<TunerInfoDto> Tuners { get; set; } = new List<TunerInfoDto>();
+        public List<ChannelHealthRecord> Results { get; set; } = new List<ChannelHealthRecord>();
+        public List<DiffRun> History { get; set; } = new List<DiffRun>();
+        public string LastDiffSummary { get; set; }
+        public string LastScanSummary { get; set; }
+        public string CurrentJob { get; set; }
+        public bool Idle { get; set; }
+    }
+
+    /// <summary>Posted settings. SmtpPassword: null/absent = keep stored password; "" = clear.</summary>
+    public class HealthSettingsPost
+    {
+        public bool DiffEnabled { get; set; }
+        public string DiffTime { get; set; }
+        public bool ScanEnabled { get; set; }
+        public string ScanTime { get; set; }
+        public bool OnlyWhenIdle { get; set; }
+        public bool AppendOfflineMarker { get; set; }
+        public string OfflineMarker { get; set; }
+        public bool FfprobeFallback { get; set; }
+        public bool EmailEnabled { get; set; }
+        public bool SendWhenNoChanges { get; set; }
+        public string SmtpHost { get; set; }
+        public int SmtpPort { get; set; }
+        public bool StartTls { get; set; }
+        public string SmtpUsername { get; set; }
+        public string SmtpPassword { get; set; }
+        public string EmailFrom { get; set; }
+        public string EmailTo { get; set; }
+        public List<TunerInfoDto> Tuners { get; set; }
+    }
+
+    public class IptvMapperHealthService : IService, IRequiresRequest
+    {
+        private readonly HealthEngine _engine;
+        private readonly ILogger _logger;
+
+        public IptvMapperHealthService(IServerConfigurationManager config, ILibraryManager library, ISessionManager sessions, ILogManager logManager)
+        {
+            _engine = HealthRuntime.Get(config, library, sessions, logManager);
+            _logger = logManager.GetLogger("IptvMapper.Health");
+        }
+
+        public IRequest Request { get; set; }
+
+        public object Get(GetIptvHealth request)
+        {
+            return BuildDto();
+        }
+
+        private HealthDto BuildDto()
+        {
+            var s = _engine.Settings;
+            var state = _engine.Store.LoadState();
+            var dto = new HealthDto
+            {
+                Settings = new HealthSettingsDto
+                {
+                    DiffEnabled = s.DiffEnabled,
+                    DiffTime = s.DiffTime,
+                    ScanEnabled = s.ScanEnabled,
+                    ScanTime = s.ScanTime,
+                    OnlyWhenIdle = s.OnlyWhenIdle,
+                    AppendOfflineMarker = s.AppendOfflineMarker,
+                    OfflineMarker = s.OfflineMarker,
+                    FfprobeFallback = s.FfprobeFallback,
+                    EmailEnabled = s.Email.Enabled,
+                    SendWhenNoChanges = s.Email.SendWhenNoChanges,
+                    SmtpHost = s.Email.SmtpHost,
+                    SmtpPort = s.Email.SmtpPort,
+                    StartTls = s.Email.StartTls,
+                    SmtpUsername = s.Email.Username,
+                    HasSmtpPassword = !string.IsNullOrEmpty(s.Email.Password),
+                    EmailFrom = s.Email.From,
+                    EmailTo = s.Email.To
+                },
+                Results = state.Channels.OrderBy(c => c.TunerName).ThenBy(c => c.ChannelName).ToList(),
+                History = _engine.Store.LoadHistory(),
+                LastDiffSummary = state.LastDiffSummary,
+                LastScanSummary = state.LastScanSummary,
+                CurrentJob = _engine.CurrentJob,
+                Idle = _engine.IsIdle()
+            };
+
+            foreach (var t in _engine.GetTuners())
+            {
+                var ts = HealthDefaults.ForTuner(s, t.Id);
+                string host = null;
+                try { if (Uri.TryCreate(t.Url, UriKind.Absolute, out var u)) host = u.Host; } catch { }
+                dto.Tuners.Add(new TunerInfoDto
+                {
+                    TunerHostId = t.Id,
+                    Name = t.Name,
+                    SourceHost = host,
+                    Enabled = ts.Enabled,
+                    Slots = ts.Slots,
+                    GapSeconds = ts.GapSeconds,
+                    TimeoutSeconds = ts.TimeoutSeconds,
+                    FailureThreshold = ts.FailureThreshold
+                });
+            }
+
+            return dto;
+        }
+
+        public object Post(SaveIptvHealthSettings request)
+        {
+            // Body is parsed manually so that a missing password keeps the stored one.
+            HealthSettingsPost post = null;
+            try
+            {
+                using (var reader = new System.IO.StreamReader(Request.InputStream))
+                {
+                    var body = reader.ReadToEnd();
+                    post = System.Text.Json.JsonSerializer.Deserialize<HealthSettingsPost>(body, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                }
+            }
+            catch (Exception ex)
+            {
+                return new HealthActionResult { Ok = false, Message = "Invalid settings: " + ex.GetType().Name };
+            }
+
+            var plugin = Plugin.Instance;
+            var cfg = plugin.Configuration;
+            var s = HealthDefaults.Normalize(cfg.Health);
+            if (post != null)
+            {
+                s.DiffEnabled = post.DiffEnabled;
+                s.DiffTime = post.DiffTime;
+                s.ScanEnabled = post.ScanEnabled;
+                s.ScanTime = post.ScanTime;
+                s.OnlyWhenIdle = post.OnlyWhenIdle;
+                s.AppendOfflineMarker = post.AppendOfflineMarker;
+                if (!string.IsNullOrEmpty(post.OfflineMarker)) s.OfflineMarker = post.OfflineMarker;
+                s.FfprobeFallback = post.FfprobeFallback;
+                s.Email.Enabled = post.EmailEnabled;
+                s.Email.SendWhenNoChanges = post.SendWhenNoChanges;
+                s.Email.SmtpHost = post.SmtpHost;
+                s.Email.SmtpPort = post.SmtpPort;
+                s.Email.StartTls = post.StartTls;
+                s.Email.Username = post.SmtpUsername ?? "";
+                if (post.SmtpPassword != null) s.Email.Password = post.SmtpPassword;
+                s.Email.From = post.EmailFrom;
+                s.Email.To = post.EmailTo;
+                if (post.Tuners != null)
+                {
+                    s.Tuners = post.Tuners.Where(t => t != null && !string.IsNullOrEmpty(t.TunerHostId)).Select(t => new TunerHealthSettings
+                    {
+                        TunerHostId = t.TunerHostId,
+                        Enabled = t.Enabled,
+                        Slots = t.Slots,
+                        GapSeconds = t.GapSeconds,
+                        TimeoutSeconds = t.TimeoutSeconds,
+                        FailureThreshold = t.FailureThreshold
+                    }).ToArray();
+                }
+            }
+
+            cfg.Health = HealthDefaults.Normalize(s);
+            plugin.UpdateConfiguration(cfg);
+            return BuildDto();
+        }
+
+        public async Task<object> Post(RunIptvDiff request)
+        {
+            if (_engine.CurrentJob != null) return Task.FromResult<object>(new HealthActionResult { Ok = false, Message = "A " + _engine.CurrentJob + " job is already running." });
+            var run = await _engine.RunDiffAsync("manual", CancellationToken.None).ConfigureAwait(false);
+            return new HealthActionResult { Ok = true, Message = HealthEmail.DiffSubject(run) };
+        }
+
+        public Task<object> Post(RunIptvScan request)
+        {
+            if (_engine.CurrentJob != null) return Task.FromResult<object>(new HealthActionResult { Ok = false, Message = "A " + _engine.CurrentJob + " job is already running." });
+            var s = _engine.Settings;
+            if (s.OnlyWhenIdle && !_engine.IsIdle()) return Task.FromResult<object>(new HealthActionResult { Ok = false, Message = "Playback is active and only-scan-when-idle is on. Try again later." });
+            _ = Task.Run(async () =>
+            {
+                try { await _engine.RunScanAsync("manual", CancellationToken.None).ConfigureAwait(false); }
+                catch (Exception ex) { _logger.Error("IptvMapper.Health: manual scan failed: " + ex.GetType().Name); }
+            });
+            return Task.FromResult<object>(new HealthActionResult { Ok = true, Message = "Health scan started." });
+        }
+
+        public async Task<object> Post(SendIptvTestEmail request)
+        {
+            var s = _engine.Settings;
+            var r = await HealthEmail.SendAsync(s.Email, "IPTV Channel Mapper - test email", "This is a test email from the IPTV Channel Mapper Channel Health feature.\r\nSent " + DateTime.Now.ToString("yyyy-MM-dd HH:mm") + " (server local time).").ConfigureAwait(false);
+            return new HealthActionResult { Ok = r.Sent, Message = r.Message };
+        }
+    }
+}

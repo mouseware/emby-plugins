@@ -21,6 +21,9 @@ namespace Claw.Emby.IptvMapper.Configuration
         public MappingSnapshot[] Snapshots { get; set; } = Array.Empty<MappingSnapshot>();
 
         public int MaxSnapshots { get; set; } = 10;
+
+        /// <summary>v1.5: Channel Health settings (Health tab). Null until first saved.</summary>
+        public Health.HealthSettings Health { get; set; }
     }
 
     public class ChannelOverride

@@ -469,7 +469,7 @@ define([], function () {
         guide = r.effP ? { p: r.effP, c: r.effC } : { p: "", c: "" };
       }
       // Effective group = the item's current Tags (custom or from M3U group-title); M3U value when the item is missing.
-      var group = d.itemTags && (d.itemTags.length || r.inLibrary) ? d.itemTags.join(", ") : str(d.m3uGroup);
+      var group = d.itemTags && (d.itemTags.length || r.inLibrary) ? d.itemTags.filter(function (x) { return !isHealthTag(x); }).join(", ") : str(d.m3uGroup);
       r.orig = { number: str(d.number), name: str(d.name), group: group, logo: "", guide: guide, enabled: !d.disabled };
       r.cur = { number: r.orig.number, name: r.orig.name, group: group, logo: "", guide: cloneVal("guide", guide), enabled: r.orig.enabled };
       return r;
@@ -1542,9 +1542,14 @@ define([], function () {
             var names = reset ? r.m3uTags.slice() : (r.cur.group ? [r.cur.group] : []);
             var existing = {};
             (item.TagItems || []).forEach(function (ti) { if (ti && ti.Name) existing[ti.Name.toLowerCase()] = ti; });
+            // Channel Health: keep the visible "Offline" tag next to the group tags.
+            var keepOffline = (item.TagItems || []).some(function (ti) { return ti && isHealthTag(ti.Name); }) || (item.Tags || []).some(isHealthTag);
+            names = names.filter(function (n) { return !isHealthTag(n); });
+            if (keepOffline) names.push("Offline");
             item.TagItems = names.map(function (n) { var e = existing[n.toLowerCase()]; return e && e.Id ? { Name: n, Id: e.Id } : { Name: n }; });
             item.Tags = names.slice();
-            if (reset) locked = locked.filter(function (f) { return f !== "Tags"; });
+            if (reset && !keepOffline) locked = locked.filter(function (f) { return f !== "Tags"; });
+            else if (keepOffline && locked.indexOf("Tags") < 0) locked.push("Tags");
             else if (locked.indexOf("Tags") < 0) locked.push("Tags");
           }
           item.LockedFields = locked;
@@ -1576,6 +1581,8 @@ define([], function () {
       }
       return Promise.reject(new Error("unknown task " + t.type));
     }
+
+    function isHealthTag(x) { return String(x || "").trim().toLowerCase() === "offline"; }
 
     function isM3uGroup(r, value) {
       return !!(r.m3uTags && r.m3uTags.length) && value === r.m3uTags.join(", ");
@@ -1874,12 +1881,129 @@ define([], function () {
     }
     function debounce(fn, ms) { var t; return function () { clearTimeout(t); t = setTimeout(fn, ms); }; }
 
+
+    // ------------------------------------------------------------ Health tab (Channel Health: lineup diff, health scan, email)
+    var H = { data: null, poll: null };
+    function hApi(method, path, body) {
+      var req = { type: method, url: ApiClient.getUrl(path) };
+      if (body !== undefined) { req.data = JSON.stringify(body); req.contentType = "application/json"; }
+      return ApiClient.ajax(req).then(function (r) { return r && r.json ? r.json() : r; });
+    }
+    function hMsg(text, isErr) { var el = $(".iptvm-h-msg"); if (el) { el.textContent = text || ""; el.style.color = isErr ? "#ff6b6b" : ""; } }
+    function hLocal(iso) { if (!iso) return ""; var d = new Date(iso); return isNaN(d.getTime()) ? iso : d.toLocaleString(); }
+    function hEsc(s) { return esc(s == null ? "" : String(s)); }
+    function loadHealth() {
+      return hApi("GET", "IptvMapper/Health").then(function (d) { H.data = d; renderHealth(d); }, function (err) {
+        errorText(err).then(function (m) { hMsg("Cannot load Channel Health: " + m, true); });
+      });
+    }
+    function renderHealth(d) {
+      if (!d) return;
+      var s = d.Settings || {};
+      $(".iptvm-h-diffenabled").checked = !!s.DiffEnabled;
+      $(".iptvm-h-difftime").value = s.DiffTime || "03:00";
+      $(".iptvm-h-scanenabled").checked = !!s.ScanEnabled;
+      $(".iptvm-h-scantime").value = s.ScanTime || "04:00";
+      $(".iptvm-h-idle").checked = !!s.OnlyWhenIdle;
+      $(".iptvm-h-marker").checked = !!s.AppendOfflineMarker;
+      $(".iptvm-h-markertext").value = s.OfflineMarker || " [Offline]";
+      $(".iptvm-h-ffprobe").checked = !!s.FfprobeFallback;
+      $(".iptvm-h-emailenabled").checked = !!s.EmailEnabled;
+      $(".iptvm-h-emailnochange").checked = !!s.SendWhenNoChanges;
+      $(".iptvm-h-smtphost").value = s.SmtpHost || "";
+      $(".iptvm-h-smtpport").value = s.SmtpPort || 587;
+      $(".iptvm-h-starttls").checked = !!s.StartTls;
+      $(".iptvm-h-smtpuser").value = s.SmtpUsername || "";
+      $(".iptvm-h-smtppass").value = "";
+      $(".iptvm-h-smtppass").placeholder = s.HasSmtpPassword ? "(saved - unchanged)" : "(none)";
+      $(".iptvm-h-from").value = s.EmailFrom || "";
+      $(".iptvm-h-to").value = s.EmailTo || "";
+      var tb = $(".iptvm-h-tuners-body");
+      var tuners = d.Tuners || [];
+      tb.innerHTML = tuners.length ? tuners.map(function (t) {
+        var id = hEsc(t.TunerHostId);
+        return '<tr data-tuner="' + id + '"><td>' + hEsc(t.Name || "M3U") + ' <span class="iptvm-muted iptvm-small">' + hEsc(String(t.TunerHostId || "").substring(0, 8)) + '</span></td>' +
+          '<td>' + hEsc(t.SourceHost || "") + '</td>' +
+          '<td><input type="checkbox" class="h-t-enabled"' + (t.Enabled ? " checked" : "") + ' /></td>' +
+          '<td><input type="number" class="h-t-slots iptvm-in" min="1" max="4" value="' + (t.Slots || 1) + '" style="width:5em" /></td>' +
+          '<td><input type="number" class="h-t-gap iptvm-in" min="0" max="600" value="' + (t.GapSeconds == null ? 5 : t.GapSeconds) + '" style="width:5em" /></td>' +
+          '<td><input type="number" class="h-t-timeout iptvm-in" min="2" max="60" value="' + (t.TimeoutSeconds || 10) + '" style="width:5em" /></td>' +
+          '<td><input type="number" class="h-t-threshold iptvm-in" min="1" max="10" value="' + (t.FailureThreshold || 2) + '" style="width:5em" /></td></tr>';
+      }).join("") : '<tr><td colspan="7" class="iptvm-empty">No M3U tuners configured.</td></tr>';
+      var st = [];
+      if (d.CurrentJob) st.push("Running: " + d.CurrentJob);
+      st.push(d.Idle ? "Emby is idle" : "Playback active");
+      if (d.LastDiffSummary) st.push("Last diff: " + d.LastDiffSummary);
+      if (d.LastScanSummary) st.push(d.LastScanSummary);
+      $(".iptvm-h-status").textContent = st.join("  |  ");
+      // results
+      var rb = $(".iptvm-h-results-body");
+      var res = d.Results || [];
+      rb.innerHTML = res.length ? res.map(function (r) {
+        var cls = r.Status === "Offline" ? "iptvm-h-offline" : (r.Status === "Online" ? "iptvm-h-online" : "");
+        return "<tr><td>" + hEsc(r.ChannelName) + "</td><td>" + hEsc(r.TunerName) + '</td><td class="' + cls + '">' + hEsc(r.Status) + "</td><td>" + hEsc(hLocal(r.LastCheckUtc)) + "</td><td>" + (r.ConsecutiveFails || 0) + "</td><td>" + hEsc(r.Reason) + "</td></tr>";
+      }).join("") : '<tr><td colspan="6" class="iptvm-empty">No health scan has run yet.</td></tr>';
+      // history
+      var hb = $(".iptvm-h-history-body");
+      var rows = [];
+      (d.History || []).forEach(function (run) {
+        (run.Tuners || []).forEach(function (t) {
+          var added = t.FetchFailed ? "" : (t.Baseline ? "(first snapshot)" : (t.Added || []).map(function (x) { return "+ " + hEsc(x.Name); }).join("<br>"));
+          var removed = t.FetchFailed ? hEsc("fetch failed: " + (t.Error || "")) : (t.Removed || []).map(function (x) { return "- " + hEsc(x.Name); }).join("<br>");
+          rows.push("<tr><td>" + hEsc(hLocal(run.DateUtc)) + "</td><td>" + hEsc(t.TunerName || "M3U") + "</td><td>" + (t.PreviousCount || 0) + " &rarr; " + (t.CurrentCount || 0) + "</td><td>" + added + "</td><td>" + removed + "</td></tr>");
+        });
+      });
+      hb.innerHTML = rows.length ? rows.join("") : '<tr><td colspan="5" class="iptvm-empty">No lineup diff has run yet.</td></tr>';
+    }
+    function collectHealthSettings() {
+      var tuners = [];
+      Array.prototype.forEach.call(view.querySelectorAll(".iptvm-h-tuners-body tr[data-tuner]"), function (tr) {
+        tuners.push({
+          TunerHostId: tr.getAttribute("data-tuner"),
+          Enabled: tr.querySelector(".h-t-enabled").checked,
+          Slots: parseInt(tr.querySelector(".h-t-slots").value, 10) || 1,
+          GapSeconds: parseInt(tr.querySelector(".h-t-gap").value, 10) || 0,
+          TimeoutSeconds: parseInt(tr.querySelector(".h-t-timeout").value, 10) || 10,
+          FailureThreshold: parseInt(tr.querySelector(".h-t-threshold").value, 10) || 2
+        });
+      });
+      var p = {
+        DiffEnabled: $(".iptvm-h-diffenabled").checked, DiffTime: $(".iptvm-h-difftime").value,
+        ScanEnabled: $(".iptvm-h-scanenabled").checked, ScanTime: $(".iptvm-h-scantime").value,
+        OnlyWhenIdle: $(".iptvm-h-idle").checked,
+        AppendOfflineMarker: $(".iptvm-h-marker").checked, OfflineMarker: $(".iptvm-h-markertext").value,
+        FfprobeFallback: $(".iptvm-h-ffprobe").checked,
+        EmailEnabled: $(".iptvm-h-emailenabled").checked, SendWhenNoChanges: $(".iptvm-h-emailnochange").checked,
+        SmtpHost: $(".iptvm-h-smtphost").value, SmtpPort: parseInt($(".iptvm-h-smtpport").value, 10) || 587, StartTls: $(".iptvm-h-starttls").checked,
+        SmtpUsername: $(".iptvm-h-smtpuser").value,
+        EmailFrom: $(".iptvm-h-from").value, EmailTo: $(".iptvm-h-to").value,
+        Tuners: tuners
+      };
+      if ($(".iptvm-h-smtppassclear").checked) p.SmtpPassword = "";
+      else if ($(".iptvm-h-smtppass").value) p.SmtpPassword = $(".iptvm-h-smtppass").value;
+      return p;
+    }
+    function saveHealth() {
+      hMsg("Saving...");
+      return hApi("POST", "IptvMapper/Health/Settings", collectHealthSettings()).then(function (d) {
+        if (d && d.Ok === false) { hMsg(d.Message, true); return; }
+        H.data = d; renderHealth(d); $(".iptvm-h-smtppassclear").checked = false; hMsg("Settings saved.");
+      }, function (err) { errorText(err).then(function (m) { hMsg("Save failed: " + m, true); }); });
+    }
+    function runHealthJob(path, label) {
+      hMsg(label + "...");
+      return hApi("POST", path).then(function (r) {
+        hMsg((r && r.Message) || (label + " started."), r && r.Ok === false);
+        setTimeout(loadHealth, 1500);
+      }, function (err) { errorText(err).then(function (m) { hMsg(label + " failed: " + m, true); }); });
+    }
     // ------------------------------------------------------------ tabs + General (master switch, about)
     function isOff() { return !!(S.config && S.config.Enabled === false); }
     function showITab(t) {
       Array.prototype.forEach.call(view.querySelectorAll(".iptvm-tab"), function (b) { b.classList.toggle("iptvm-tab-on", b.getAttribute("data-itab") === t); });
       Array.prototype.forEach.call(view.querySelectorAll(".iptvm-pane"), function (p) { p.style.display = p.getAttribute("data-ipane") === t ? "" : "none"; });
       if (t === "general") loadGeneral();
+      if (t === "health") loadHealth();
     }
     function renderOff() {
       var off = isOff();
@@ -2320,6 +2444,17 @@ define([], function () {
       $(".iptvm-logo-usem3u").addEventListener("click", function () { if (logoDlg.row) { $(".iptvm-logo-url").value = logoDlg.row.m3uLogoUrl; logoDlg.copySrc = null; logoDlg.upload = ""; previewLogo(); } });
       $(".iptvm-snap-close").addEventListener("click", function () { $(".iptvm-snap-overlay").classList.remove("iptvm-show"); });
       Array.prototype.forEach.call(view.querySelectorAll(".iptvm-tab"), function (b) { b.addEventListener("click", function () { showITab(b.getAttribute("data-itab")); }); });
+      $(".iptvm-h-save").addEventListener("click", saveHealth);
+      $(".iptvm-h-rundiff").addEventListener("click", function () { runHealthJob("IptvMapper/Health/RunDiff", "Lineup diff"); });
+      $(".iptvm-h-runscan").addEventListener("click", function () { runHealthJob("IptvMapper/Health/RunScan", "Health scan"); });
+      $(".iptvm-h-refresh").addEventListener("click", function () { loadHealth(); });
+      $(".iptvm-h-testemail").addEventListener("click", function () {
+        var el = $(".iptvm-h-emailmsg"); el.textContent = "Sending...";
+        hApi("POST", "IptvMapper/Health/TestEmail").then(function (r) { el.textContent = (r && r.Ok ? "Test email sent. " : "Test email failed: ") + ((r && r.Message) || ""); }, function (err) { errorText(err).then(function (m) { el.textContent = "Test email failed: " + m; }); });
+      });
+      ClawColResize.attach(view.querySelector(".iptvm-h-tuners"), "claw.iptvmapper.cols.healthtuners");
+      ClawColResize.attach(view.querySelector(".iptvm-h-results"), "claw.iptvmapper.cols.healthresults");
+      ClawColResize.attach(view.querySelector(".iptvm-h-history"), "claw.iptvmapper.cols.healthhistory");
       $(".iptvm-general-form").addEventListener("submit", saveGeneral);
       Array.prototype.forEach.call(view.querySelectorAll(".iptvm-act-export"), function (b) { b.addEventListener("click", function () { exportZip(); }); });
       Array.prototype.forEach.call(view.querySelectorAll(".iptvm-exp-all"), function (c) { c.checked = exportAllLogos(); c.addEventListener("change", function () { setExportAllLogos(c.checked); }); });
