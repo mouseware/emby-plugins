@@ -1940,10 +1940,62 @@ define([], function () {
       renderHealthProgress(d.Progress);
       if (d.Progress && d.Progress.Running) { H.wasRunning = true; scheduleHealthPoll(); }
     }
+    // ---- 1.5.3: sortable Health results table. The sort lives in H.hsort, so the 3 s progress polls keep it.
+    var HSTATUS_RANK = { Online: 0, Unknown: 1, Failing: 2, Offline: 3 };
+    function hStatusRank(st) { return HSTATUS_RANK.hasOwnProperty(st) ? HSTATUS_RANK[st] : 2; }
+    function hTime(iso) { if (!iso) return null; var t = new Date(iso).getTime(); return isNaN(t) ? null : t; }
+    function sortHealthResults(res) {
+      var srt = H.hsort;
+      if (!srt || !srt.col) return res;
+      var col = srt.col, dir = srt.dir;
+      var txt = function (a, b) { return String(a || "").localeCompare(String(b || ""), undefined, { sensitivity: "base", numeric: true }); };
+      var out = res.slice();
+      out.sort(function (a, b) {
+        var c = 0;
+        if (col === "status") c = hStatusRank(a.Status) - hStatusRank(b.Status); // ascending = Online first, descending = Offline first
+        else if (col === "fails") c = (a.ConsecutiveFails || 0) - (b.ConsecutiveFails || 0);
+        else if (col === "last") {
+          var ta = hTime(a.LastCheckUtc), tb = hTime(b.LastCheckUtc);
+          if (ta === null && tb === null) c = 0; else if (ta === null) return 1; else if (tb === null) return -1; // never checked last
+          else c = ta - tb;
+        }
+        else if (col === "tuner") c = txt(a.TunerName, b.TunerName);
+        else if (col === "reason") c = txt(a.Reason, b.Reason);
+        else c = txt(a.ChannelName, b.ChannelName);
+        if (c === 0) c = txt(a.ChannelName, b.ChannelName);
+        return c * dir;
+      });
+      return out;
+    }
+    function renderHealthSortArrows() {
+      var ths = view.querySelectorAll(".iptvm-h-results th[data-hsort]");
+      for (var i = 0; i < ths.length; i++) {
+        var th = ths[i], col = th.getAttribute("data-hsort");
+        var a = th.querySelector(".iptvm-arrow");
+        if (!a) { a = document.createElement("span"); a.className = "iptvm-arrow"; th.appendChild(a); }
+        var on = H.hsort && H.hsort.col === col;
+        a.textContent = on ? (H.hsort.dir > 0 ? "\u25B2" : "\u25BC") : "";
+        if (on) th.setAttribute("aria-sort", H.hsort.dir > 0 ? "ascending" : "descending"); else th.removeAttribute("aria-sort");
+      }
+    }
+    function onHealthResultsHeaderClick(e) {
+      if (e.target.classList && e.target.classList.contains("cr-h")) return; // resize handle
+      var th = e.target.closest && e.target.closest("th[data-hsort]");
+      if (!th) return;
+      var col = th.getAttribute("data-hsort");
+      if (!H.hsort || H.hsort.col !== col) H.hsort = { col: col, dir: 1 };
+      else if (H.hsort.dir === 1) H.hsort.dir = -1;
+      else H.hsort = { col: "", dir: 1 };
+      renderHealthSortArrows();
+      if (H.results) renderHealthResults({ Results: H.results, History: H.history });
+    }
     function renderHealthResults(d) {
       // results
       var rb = $(".iptvm-h-results-body");
-      var res = d.Results || [];
+      if (d.Results) H.results = d.Results;
+      if (d.History) H.history = d.History;
+      var res = sortHealthResults(d.Results || H.results || []);
+      renderHealthSortArrows();
       rb.innerHTML = res.length ? res.map(function (r) {
         var cls = r.Status === "Offline" ? "iptvm-h-offline" : (r.Status === "Online" ? "iptvm-h-online" : "");
         return "<tr><td>" + hEsc(r.ChannelName) + "</td><td>" + hEsc(r.TunerName) + '</td><td class="' + cls + '">' + hEsc(r.Status) + "</td><td>" + hEsc(hLocal(r.LastCheckUtc)) + "</td><td>" + (r.ConsecutiveFails || 0) + "</td><td>" + hEsc(r.Reason) + "</td></tr>";
@@ -2567,6 +2619,7 @@ define([], function () {
       });
       ClawColResize.attach(view.querySelector(".iptvm-h-tuners"), "claw.iptvmapper.cols.healthtuners");
       ClawColResize.attach(view.querySelector(".iptvm-h-results"), "claw.iptvmapper.cols.healthresults");
+      view.querySelector(".iptvm-h-results thead").addEventListener("click", onHealthResultsHeaderClick);
       ClawColResize.attach(view.querySelector(".iptvm-h-history"), "claw.iptvmapper.cols.healthhistory");
       $(".iptvm-general-form").addEventListener("submit", saveGeneral);
       Array.prototype.forEach.call(view.querySelectorAll(".iptvm-act-export"), function (b) { b.addEventListener("click", function () { exportZip(); }); });

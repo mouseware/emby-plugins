@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.Json;
+using Claw.Emby.IptvMapper.Health;
 
 namespace Claw.Emby.IptvMapper.Api
 {
@@ -109,6 +110,77 @@ namespace Claw.Emby.IptvMapper.Api
             }
         }
 
+        /// <summary>
+        /// 1.5.3: builds the posted settings from the request DTO that Emby bound from the JSON body (used when the raw
+        /// stream was already consumed by the host). Null = not sent = keep the stored value.
+        /// </summary>
+        public static HealthSettingsPost FromBound(SaveIptvHealthSettings r)
+        {
+            var post = new HealthSettingsPost();
+            if (r == null) return post;
+            post.DiffEnabled = r.DiffEnabled;
+            post.DiffTime = r.DiffTime;
+            post.ScanEnabled = r.ScanEnabled;
+            post.ScanTime = r.ScanTime;
+            post.OnlyWhenIdle = r.OnlyWhenIdle;
+            post.AppendOfflineMarker = r.AppendOfflineMarker;
+            post.OfflineMarker = r.OfflineMarker;
+            post.FfprobeFallback = r.FfprobeFallback;
+            post.EmailEnabled = r.EmailEnabled;
+            post.SendWhenNoChanges = r.SendWhenNoChanges;
+            post.SmtpHost = r.SmtpHost;
+            post.SmtpPort = r.SmtpPort;
+            post.StartTls = r.StartTls;
+            post.SmtpUsername = r.SmtpUsername;
+            post.SmtpPassword = r.SmtpPassword;
+            post.EmailFrom = r.EmailFrom;
+            post.EmailTo = r.EmailTo;
+            if (r.Tuners != null)
+            {
+                post.Tuners = new List<HealthSettingsPost.TunerPost>();
+                foreach (var t in r.Tuners)
+                {
+                    if (t == null) continue;
+                    post.Tuners.Add(new HealthSettingsPost.TunerPost
+                    {
+                        TunerHostId = t.TunerHostId,
+                        Enabled = t.Enabled,
+                        Slots = t.Slots,
+                        GapSeconds = t.GapSeconds,
+                        TimeoutSeconds = t.TimeoutSeconds,
+                        FailureThreshold = t.FailureThreshold
+                    });
+                }
+            }
+
+            return post;
+        }
+
+        /// <summary>Short description of which fields were sent (field names only, so no email addresses or passwords in the log).</summary>
+        public static string Describe(HealthSettingsPost p)
+        {
+            if (p == null) return "(none)";
+            var f = new List<string>();
+            if (p.DiffEnabled.HasValue) f.Add("DiffEnabled");
+            if (p.DiffTime != null) f.Add("DiffTime");
+            if (p.ScanEnabled.HasValue) f.Add("ScanEnabled");
+            if (p.ScanTime != null) f.Add("ScanTime");
+            if (p.OnlyWhenIdle.HasValue) f.Add("OnlyWhenIdle");
+            if (p.AppendOfflineMarker.HasValue) f.Add("AppendOfflineMarker");
+            if (p.OfflineMarker != null) f.Add("OfflineMarker");
+            if (p.FfprobeFallback.HasValue) f.Add("FfprobeFallback");
+            if (p.EmailEnabled.HasValue) f.Add("EmailEnabled");
+            if (p.SendWhenNoChanges.HasValue) f.Add("SendWhenNoChanges");
+            if (p.SmtpHost != null) f.Add("SmtpHost");
+            if (p.SmtpPort.HasValue) f.Add("SmtpPort");
+            if (p.StartTls.HasValue) f.Add("StartTls");
+            if (p.SmtpUsername != null) f.Add("SmtpUsername");
+            if (p.SmtpPassword != null) f.Add("SmtpPassword");
+            if (p.EmailFrom != null) f.Add("EmailFrom");
+            if (p.EmailTo != null) f.Add("EmailTo");
+            if (p.Tuners != null) f.Add("Tuners(" + p.Tuners.Count + ")");
+            return f.Count == 0 ? "(no fields)" : string.Join(",", f);
+        }
         private static bool TryGet(JsonElement obj, string name, out JsonElement value)
         {
             foreach (var p in obj.EnumerateObject())

@@ -23,7 +23,7 @@ class Program
         Ok(typeof(MediaBrowser.Controller.Plugins.IServerEntryPoint).IsAssignableFrom(typeof(HealthEntryPoint)), "HealthEntryPoint implements IServerEntryPoint");
         Ok(typeof(MediaBrowser.Model.Services.IService).IsAssignableFrom(typeof(IptvMapperHealthService)), "IptvMapperHealthService implements IService");
         var v = typeof(HealthEngine).Assembly.GetName().Version.ToString();
-        Ok(v == "1.5.2.0", "Plugin assembly version is 1.5.0.0 (" + v + ")");
+        Ok(v == "1.5.3.0", "Plugin assembly version is 1.5.0.0 (" + v + ")");
 
         // shared runtime returns one engine instance
         Console.WriteLine(P + " passed, " + F + " failed");

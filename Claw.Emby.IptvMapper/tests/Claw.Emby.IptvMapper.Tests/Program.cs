@@ -35,6 +35,7 @@ class Program
         await ProbeServerTests();
         ResumeTests();
         SettingsSaveParserTests();
+        BoundDtoFallbackTests();
         Console.WriteLine(T.P + " passed, " + T.F + " failed");
         return T.F == 0 ? 0 : 1;
     }
@@ -332,6 +333,56 @@ class Program
         finally { try { System.IO.Directory.Delete(dir, true); } catch { } }
     }
 
+    // 1.5.3: the live 1.5.2 bug - Emby binds the JSON body into the request DTO and the raw stream is empty, so the
+    // save kept the stored settings. The bound DTO is now the fallback source.
+    static HealthSettings ApplyPost(HealthSettings stored, Claw.Emby.IptvMapper.Api.HealthSettingsPost post)
+    {
+        var s = HealthDefaults.Normalize(stored);
+        if (post.DiffEnabled.HasValue) s.DiffEnabled = post.DiffEnabled.Value;
+        if (post.EmailFrom != null) s.Email.From = post.EmailFrom;
+        if (post.EmailTo != null) s.Email.To = post.EmailTo;
+        if (post.Tuners != null)
+        {
+            var merged = new List<TunerHealthSettings>(s.Tuners ?? new TunerHealthSettings[0]);
+            foreach (var t in post.Tuners)
+            {
+                if (t == null || string.IsNullOrEmpty(t.TunerHostId)) continue;
+                var cur = merged.FirstOrDefault(x => string.Equals(x.TunerHostId, t.TunerHostId, StringComparison.OrdinalIgnoreCase));
+                if (cur == null) { cur = new TunerHealthSettings { TunerHostId = t.TunerHostId }; merged.Add(cur); }
+                if (t.Slots.HasValue) cur.Slots = t.Slots.Value;
+            }
+            s.Tuners = merged.ToArray();
+        }
+        return HealthDefaults.Normalize(s);
+    }
+
+    static void BoundDtoFallbackTests()
+    {
+        var bound = new Claw.Emby.IptvMapper.Api.SaveIptvHealthSettings
+        {
+            EmailFrom = "sender@example.com",
+            EmailTo = "alerts@example.com",
+            Tuners = new List<TunerHealthSettings> { new TunerHealthSettings { TunerHostId = "80962349aaaa", Slots = 1 } }
+        };
+        var post = Claw.Emby.IptvMapper.Api.HealthSettingsParser.FromBound(bound);
+        T.Ok(post.EmailFrom == "sender@example.com" && post.EmailTo == "alerts@example.com", "Bound DTO fallback: email From/To taken from the bound request");
+        T.Ok(post.Tuners != null && post.Tuners.Count == 1 && post.Tuners[0].Slots == 1, "Bound DTO fallback: tuner slots taken from the bound request");
+        T.Ok(post.DiffEnabled == null && post.SmtpPassword == null, "Bound DTO fallback: fields not sent stay null (stored kept)");
+
+        var stored = new HealthSettings();
+        stored.Tuners = new[] { new TunerHealthSettings { TunerHostId = "80962349aaaa", Slots = 2 } };
+        var raw = Claw.Emby.IptvMapper.Api.HealthSettingsParser.Parse("");
+        var unchanged = ApplyPost(stored, raw);
+        T.Ok(unchanged.Tuners[0].Slots == 2 && unchanged.Email.From == "", "1.5.2 behaviour reproduced: empty raw body -> stored slots 2 and blank From kept");
+        var saved = ApplyPost(stored, post);
+        T.Ok(saved.Tuners[0].Slots == 1, "1.5.3: changed slots 2 -> 1 persisted via bound DTO");
+        T.Ok(saved.Email.From == "sender@example.com" && saved.Email.To == "alerts@example.com", "1.5.3: changed email From/To persisted via bound DTO");
+
+        var none = Claw.Emby.IptvMapper.Api.HealthSettingsParser.FromBound(null);
+        T.Ok(none.Tuners == null && none.EmailFrom == null, "Bound DTO fallback: null request -> no changes");
+        var desc = Claw.Emby.IptvMapper.Api.HealthSettingsParser.Describe(post);
+        T.Ok(desc.Contains("EmailFrom") && desc.Contains("Tuners(1)") && !desc.Contains("example.com"), "Describe lists field names only, no values");
+    }
     static void SettingsSaveParserTests()
     {
         var pascal = "{\"DiffEnabled\":true,\"SmtpPort\":587,\"Tuners\":[{\"TunerHostId\":\"80962349\",\"Enabled\":true,\"Slots\":1,\"GapSeconds\":5,\"TimeoutSeconds\":10,\"FailureThreshold\":2}]}";

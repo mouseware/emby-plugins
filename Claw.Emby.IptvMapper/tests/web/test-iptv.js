@@ -3,7 +3,7 @@ const puppeteer = require(process.env.PUPPETEER || '/workspace/jstest/node_modul
 const fs = require('fs'), path = require('path');
 const W = path.resolve(__dirname, '../../Web');
 let fails = 0, passes = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); c ? passes++ : fails++; };
-const names = ['WABC-HD', 'WCBS 2', 'WNBC 4', 'FOX 5 NY', 'WPIX 11', 'PBS Thirteen', 'ESPN', 'ESPN2', 'CNN', 'MSNBC', 'HGTV', 'Food Network', 'Discovery', 'History'];
+const names = ['Alpha TV HD', 'Beta Two', 'Gamma Three', 'Delta Five', 'Epsilon Eleven', 'Zeta Public', 'Arena Sports', 'Arena Sports 2', 'Global News', 'Metro News', 'Home Living', 'Tasty Kitchen', 'Explore World', 'Past Times'];
 const mock = `
 window.__items = ${JSON.stringify(names.map((n, i) => ({ Id: 'c' + i, ManagementId: 'm3u1_' + i, Name: n, ChannelNumber: String(i + 2), TunerName: 'IPTV (Xtream)', Disabled: i === 9, SortIndexNumber: i, ImageTags: {} })))};
 window.ApiClient = { accessToken: function(){return 't';}, getCurrentUserId: function(){return 'u1';}, serverAddress: function(){return 'http://emby';},

@@ -19,7 +19,29 @@ namespace Claw.Emby.IptvMapper.Api
 
     [Route("/IptvMapper/Health/Settings", "POST", Summary = "IPTV Channel Mapper: save Channel Health settings")]
     [Authenticated(Roles = "Admin")]
-    public class SaveIptvHealthSettings : HealthSettings, IReturn<HealthDto> { }
+    public class SaveIptvHealthSettings : IReturn<HealthDto>
+    {
+        // Emby binds the JSON body to this DTO itself (and the raw InputStream can then be empty), so every field is
+        // nullable: null = not in the body = keep the stored value. The flat Email* names are what the page posts.
+        public bool? DiffEnabled { get; set; }
+        public string DiffTime { get; set; }
+        public bool? ScanEnabled { get; set; }
+        public string ScanTime { get; set; }
+        public bool? OnlyWhenIdle { get; set; }
+        public bool? AppendOfflineMarker { get; set; }
+        public string OfflineMarker { get; set; }
+        public bool? FfprobeFallback { get; set; }
+        public bool? EmailEnabled { get; set; }
+        public bool? SendWhenNoChanges { get; set; }
+        public string SmtpHost { get; set; }
+        public int? SmtpPort { get; set; }
+        public bool? StartTls { get; set; }
+        public string SmtpUsername { get; set; }
+        public string SmtpPassword { get; set; }
+        public string EmailFrom { get; set; }
+        public string EmailTo { get; set; }
+        public List<TunerHealthSettings> Tuners { get; set; }
+    }
 
     [Route("/IptvMapper/Health/RunDiff", "POST", Summary = "IPTV Channel Mapper: run the M3U lineup diff now")]
     [Authenticated(Roles = "Admin")]
@@ -202,15 +224,34 @@ namespace Claw.Emby.IptvMapper.Api
             try
             {
                 string body = null;
-                if (Request != null && Request.InputStream != null)
+                long contentLength = -1;
+                if (Request != null)
                 {
-                    using (var reader = new System.IO.StreamReader(Request.InputStream, System.Text.Encoding.UTF8, true, 4096, true))
+                    try { contentLength = Request.ContentLength; } catch { }
+                    var stream = Request.InputStream;
+                    if (stream != null)
                     {
-                        body = await reader.ReadToEndAsync().ConfigureAwait(false);
+                        try { if (stream.CanSeek) stream.Position = 0; } catch { }
+                        using (var reader = new System.IO.StreamReader(stream, System.Text.Encoding.UTF8, true, 4096, true))
+                        {
+                            body = await reader.ReadToEndAsync().ConfigureAwait(false);
+                        }
                     }
                 }
 
                 post = HealthSettingsParser.Parse(body);
+                if (string.IsNullOrWhiteSpace(body))
+                {
+                    // 1.5.3: Emby's host deserializes the JSON body into the request DTO before the service runs, so the raw
+                    // stream is already consumed and empty here. 1.5.2 then saved the unchanged stored settings ("Settings
+                    // saved." but nothing persisted). Fall back to the bound DTO.
+                    post = HealthSettingsParser.FromBound(request);
+                    _logger.Info("IptvMapper.Health: settings save - raw body empty (ContentLength " + contentLength + "), using the bound request DTO: " + HealthSettingsParser.Describe(post));
+                }
+                else
+                {
+                    _logger.Info("IptvMapper.Health: settings save - raw body " + body.Length + " chars: " + HealthSettingsParser.Describe(post));
+                }
             }
             catch (Exception ex)
             {
