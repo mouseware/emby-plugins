@@ -51,7 +51,7 @@ const mock = 'window.__health = ' + JSON.stringify(health) + ';\nwindow.__posts 
 "    if (p === 'IptvMapper/Health/RunScan') return Promise.resolve({ Ok: true, Message: 'Health scan started.' });",
 "    if (p === 'IptvMapper/Health/TestEmail') return Promise.resolve({ Ok: true, Message: 'Sent to alerts@example.com' });",
 "    return Promise.resolve({}); },",
-"  getInstalledPlugins: function () { return Promise.resolve([{ Id: 'e5b612ae-cad5-47e9-8fb3-27a029c220d3', Name: 'IPTV Channel Mapper', Version: '1.5.0.0' }]); }, getPluginConfiguration: function () { return Promise.resolve({ Enabled: true }); }, updatePluginConfiguration: function () { return Promise.resolve({}); } };",
+"  getInstalledPlugins: function () { return Promise.resolve([{ Id: 'e5b612ae-cad5-47e9-8fb3-27a029c220d3', Name: 'IPTV Channel Mapper', Version: '1.5.2.0' }]); }, getPluginConfiguration: function () { return Promise.resolve({ Enabled: true }); }, updatePluginConfiguration: function () { return Promise.resolve({}); } };",
 "window.Dashboard = { showLoadingMsg: function(){}, hideLoadingMsg: function(){}, alert: function(){} };",
 "window.require = function (d, cb) { cb && cb(function(){}); };",
 "window.define = function (deps, f) { window.__View = f(); };"].join('\n');

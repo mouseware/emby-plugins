@@ -3,7 +3,7 @@
 Six plugins for Emby Server, one per subfolder:
 
 - **Claw Guard**: bans IP addresses after failed sign-ins, nonexistent or instant-ban usernames, or repeated 401/403 API calls. Bans are enforced through Emby's own Remote IP filter. It has a live log, ban management, escalation rules, a whitelist, optional GeoLite2 country lookup, and an import from Emby's existing logs.
-- **Claw IPTV Channel Mapper**: a spreadsheet-style editor for IPTV channels (number, name, group, logo, guide mapping, enabled), with undo, snapshots and bulk actions. 1.4 adds Export/Import of the whole mapping as one .zip (mapper.json plus a logos/ folder), with a preview (Merge or Replace, All channels or Matching only) before anything is applied.
+- **Claw IPTV Channel Mapper**: a spreadsheet-style editor for IPTV channels (number, name, group, logo, guide mapping, enabled), with undo, snapshots and bulk actions. 1.4 adds Export/Import of the whole mapping as one .zip (mapper.json plus a logos/ folder), with a preview (Merge or Replace, All channels or Matching only) before anything is applied. 1.5 adds a **Channel Health** tab: a daily lineup diff (adds/removes, optionally emailed), a throttled per-tuner health scan that tags offline channels, live progress, and resume after a restart.
 - **Claw Default Chapters**: generates "Chapter 1, 2 …" interval chapters for movies that have few or no chapters, from the item menu or in bulk (Found movies), with revert.
 - **Claw Custom Item UI**: item-page link tweaks, VLC path links, optional replacement of trailers for movies you already own, a rearrangeable admin dashboard, and Activity/Alerts tables on the dashboard.
 - **Media Integrity**: finds bit rot, missing and unreadable files by comparing each library file's MD5 with a stored baseline. It has a resumable, low-priority full scan (scheduled task), background hashing of new items, "Verify integrity" in the item menu, a live **Check now** on any file, folder or library, search across all files, per-file history, and an import of the old `get-all-hashes.ps1` database. 1.0.5 skips Emby metadata, artwork and `.old` backups by default (subtitles and media stay hashed), and a file-list refresh drops skipped rows from tracking without touching the files on disk. 1.0.6 adds a sortable File type column with a type filter to the file tables. 1.0.7 finds where missing files moved: **Find moved files** confirms candidates by MD5 and **Migrate** moves the record and its history to the new path; **Relink** points one missing file at a path you enter, and scans flag likely moves on missing rows.
@@ -21,12 +21,12 @@ Every plugin has a **General** tab like Custom Item UI: an **Enable plugin** swi
 
 | Project | Folder | Version | Output DLL |
 |---------|--------|---------|------------|
-| Claw Custom Item UI | `Claw.Emby.CustomItemUI` | 1.3.0.0 | `Claw.Emby.CustomItemUI\bin\Release\Claw.Emby.CustomItemUI.dll` |
-| Claw IPTV Mapper | `Claw.Emby.IptvMapper` | 1.4.1.0 | `Claw.Emby.IptvMapper\bin\Release\Claw.Emby.IptvMapper.dll` |
+| Claw Custom Item UI | `Claw.Emby.CustomItemUI` | 1.3.4.0 | `Claw.Emby.CustomItemUI\bin\Release\Claw.Emby.CustomItemUI.dll` |
+| Claw IPTV Mapper | `Claw.Emby.IptvMapper` | 1.5.2.0 | `Claw.Emby.IptvMapper\bin\Release\Claw.Emby.IptvMapper.dll` |
 | Claw Guard | `Claw.Emby.Guard` | 1.2.0.0 | `Claw.Emby.Guard\bin\Release\Claw.Emby.Guard.dll` |
 | Claw Default Chapters | `Claw.Emby.DefaultChapters` | 1.2.0.0 | `Claw.Emby.DefaultChapters\bin\Release\Claw.Emby.DefaultChapters.dll` |
 | Media Integrity | `Claw.Emby.MediaIntegrity` | 1.0.8.0 | `Claw.Emby.MediaIntegrity\bin\Release\Claw.Emby.MediaIntegrity.dll` |
-| Seerr Requests | `Claw.Emby.SeerrRequests` | 1.0.4.0 | `Claw.Emby.SeerrRequests\bin\Release\Claw.Emby.SeerrRequests.dll` |
+| Seerr Requests | `Claw.Emby.SeerrRequests` | 1.0.7.0 | `Claw.Emby.SeerrRequests\bin\Release\Claw.Emby.SeerrRequests.dll` |
 
 Each project builds on its own. Its `refs\` folder holds copies of the Emby SDK DLLs (`MediaBrowser.Common.dll`, `MediaBrowser.Controller.dll`, `MediaBrowser.Model.dll`), and the csproj HintPaths point there through `$(EmbyServerPath)`, which defaults to `refs`.
 
@@ -49,7 +49,9 @@ The screenshots use made-up sample data: documentation IP ranges, fake users and
 |---|---|
 | ![Channel table (number, name, group, logo, guide, enabled)](docs/screenshots/iptv-mapper/channels.png)<br/>Channel table (number, name, group, logo, guide, enabled) | ![Import preview (Merge, all channels)](docs/screenshots/iptv-mapper/import-preview.png)<br/>Import preview (Merge, all channels) |
 | ![Import preview (Replace, matching only)](docs/screenshots/iptv-mapper/import-replace.png)<br/>Import preview (Replace, matching only) | ![Export with all logos: summary with failed downloads](docs/screenshots/iptv-mapper/export-summary.png)<br/>Export with all logos: summary with failed downloads |
-| ![General tab: Enable switch, Backup, About](docs/screenshots/iptv-mapper/general.png)<br/>General tab: Enable switch, Backup, About | ![Health tab (1.5.0): schedules, per-tuner throttling, offline marking, email, results, lineup history](docs/screenshots/iptv-mapper/health.png)<br/>Health tab (1.5.0) |
+| ![General tab: Enable switch, Backup, About](docs/screenshots/iptv-mapper/general.png)<br/>General tab: Enable switch, Backup, About | ![Health tab: schedules, per-tuner throttling, offline marking, email, results, lineup history](docs/screenshots/iptv-mapper/health.png)<br/>Health tab: schedules, per-tuner throttling, offline marking, email, results, lineup history |
+| ![Health scan running: progress bar and per-tuner counts](docs/screenshots/iptv-mapper/health-progress.png)<br/>Health scan running: progress bar and per-tuner counts | ![Scan paused while someone is playing](docs/screenshots/iptv-mapper/health-paused.png)<br/>Scan paused while someone is playing (resumes when idle) |
+| ![Run lineup diff now: Done message with added/removed counts and email result](docs/screenshots/iptv-mapper/health-diff-done.png)<br/>Run lineup diff now: Done message with counts and email result |  |
 
 ### Claw Default Chapters
 
