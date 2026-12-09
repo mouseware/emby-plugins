@@ -93,9 +93,23 @@ namespace Claw.Emby.IptvMapper.Health
                 {
                     _logger.Info("IptvMapper.Health: " + what + " paused - playback active (only scan when idle).");
                     logged = true;
+                    lock (_progLock)
+                    {
+                        if (_prog != null) { _prog.PausedForPlayback = true; _prog.PausedSinceUtc = DateTime.UtcNow.ToString("o"); }
+                    }
+
+                    Checkpoint(null, true);
                 }
 
                 await Task.Delay(TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
+            }
+
+            if (logged)
+            {
+                lock (_progLock)
+                {
+                    if (_prog != null) { _prog.PausedForPlayback = false; _prog.PausedSinceUtc = null; }
+                }
             }
 
             return true;
@@ -190,12 +204,26 @@ namespace Claw.Emby.IptvMapper.Health
             if (!PluginEnabled) { _logger.Info("IptvMapper.Health: lineup diff skipped - plugin disabled on the General tab."); return new DiffRun { Id = DateTime.UtcNow.Ticks.ToString(), DateUtc = DateTime.UtcNow.ToString("o"), Trigger = trigger }; }
             await _runLock.WaitAsync(ct).ConfigureAwait(false);
             _currentJob = "diff";
+                lock (_progLock) { _prog = new HealthProgress { JobType = "diff", Trigger = trigger, StartedUtc = DateTime.UtcNow.ToString("o"), Running = true }; }
             try
             {
                 var s = Settings;
                 var run = new DiffRun { Id = DateTime.UtcNow.Ticks.ToString(), DateUtc = DateTime.UtcNow.ToString("o"), Trigger = trigger };
-                foreach (var t in GetTuners())
+                var diffTuners = GetTuners().Where(x => HealthDefaults.ForTuner(s, x.Id).Enabled).ToList();
+                lock (_progLock) { _prog.Total = diffTuners.Count; }
+                foreach (var t in diffTuners)
                 {
+                    lock (_progLock)
+                    {
+                        if (_prog != null)
+                        {
+                            _prog.CurrentTunerName = t.Name;
+                            var tp = _prog.Tuners.FirstOrDefault(x => x.TunerHostId == t.Id);
+                            if (tp == null) { tp = new TunerProgress { TunerHostId = t.Id, TunerName = t.Name, Total = 1 }; _prog.Tuners.Add(tp); }
+                        }
+                    }
+                    try
+                    {
                     ct.ThrowIfCancellationRequested();
                     var ts = HealthDefaults.ForTuner(s, t.Id);
                     var td = new TunerDiff { TunerHostId = t.Id, TunerName = t.Name, CheckedUtc = DateTime.UtcNow.ToString("o") };
@@ -219,6 +247,13 @@ namespace Claw.Emby.IptvMapper.Health
                     td = LineupDiff.Compare(t.Id, t.Name, previous, current);
                     run.Tuners.Add(td);
                     _store.SaveSnapshot(new TunerSnapshot { TunerHostId = t.Id, TunerName = t.Name, SavedUtc = DateTime.UtcNow.ToString("o"), Channels = current });
+
+                    }
+                    finally
+                    {
+                        lock (_progLock) { if (_prog != null) _prog.Done++; }
+                        ReportTaskProgress(progress);
+                    }
                 }
 
                 _store.AddHistory(run);
@@ -238,11 +273,131 @@ namespace Claw.Emby.IptvMapper.Health
             }
             finally
             {
+                lock (_progLock) { if (_prog != null && _prog.JobType == "diff") _prog = null; }
                 _currentJob = null;
                 _runLock.Release();
             }
         }
 
+        // ---------------------------------------------------------------- progress + checkpoints (1.5.1)
+
+        private readonly object _progLock = new object();
+        private HealthProgress _prog;
+        private ScanRunRecord _run;
+        private readonly HashSet<string> _runDone = new HashSet<string>(StringComparer.Ordinal);
+        private DateTime _lastCheckpointUtc = DateTime.MinValue;
+        private CancellationTokenSource _jobCts;
+        private static readonly TimeSpan CheckpointInterval = TimeSpan.FromSeconds(3);
+
+        /// <summary>Live progress snapshot for the Health tab and the scheduled-task bar.</summary>
+        public HealthProgress GetProgress()
+        {
+            lock (_progLock)
+            {
+                if (_prog != null && _prog.Running)
+                {
+                    return CloneProgress(_prog);
+                }
+            }
+
+            var run = _store.LoadScanRun();
+            if (run != null && ScanResumeRules.IsStale(run, DateTime.UtcNow)) run = null;
+            if (run == null) return new HealthProgress();
+            return BuildResumableProgress(run);
+        }
+
+        private static HealthProgress CloneProgress(HealthProgress p)
+        {
+            var c = new HealthProgress
+            {
+                JobType = p.JobType, Trigger = p.Trigger, RunId = p.RunId, StartedUtc = p.StartedUtc, Total = p.Total, Done = p.Done,
+                CurrentTunerName = p.CurrentTunerName, PausedForPlayback = p.PausedForPlayback, PausedSinceUtc = p.PausedSinceUtc,
+                Online = p.Online, Offline = p.Offline, Running = p.Running, Resumable = p.Resumable, Remaining = p.Remaining
+            };
+            foreach (var t in p.Tuners) c.Tuners.Add(new TunerProgress { TunerHostId = t.TunerHostId, TunerName = t.TunerName, Done = t.Done, Total = t.Total, Online = t.Online, Offline = t.Offline });
+            return c;
+        }
+
+        private static HealthProgress BuildResumableProgress(ScanRunRecord run)
+        {
+            var p = new HealthProgress { JobType = "scan", Trigger = run.Trigger, RunId = run.RunId, StartedUtc = run.StartedUtc, Resumable = true, Running = false };
+            var done = new HashSet<string>(run.DoneKeys ?? new List<string>(), StringComparer.Ordinal);
+            foreach (var t in run.Targets ?? new List<ScanRunTarget>())
+            {
+                if (t == null) continue;
+                var tp = p.Tuners.FirstOrDefault(x => x.TunerHostId == t.TunerHostId);
+                if (tp == null) { tp = new TunerProgress { TunerHostId = t.TunerHostId, TunerName = t.TunerName }; p.Tuners.Add(tp); }
+                tp.Total++;
+                p.Total++;
+                if (done.Contains(t.Key)) { tp.Done++; p.Done++; }
+            }
+
+            p.Remaining = p.Total - p.Done;
+            return p;
+        }
+
+        /// <summary>Unfinished, non-stale scan record (null if none). Stale records are discarded.</summary>
+        public ScanRunRecord GetUnfinishedScan()
+        {
+            var run = _store.LoadScanRun();
+            if (run == null) return null;
+            if (ScanResumeRules.IsStale(run, DateTime.UtcNow))
+            {
+                _logger.Info("IptvMapper.Health: unfinished scan from " + run.StartedUtc + " is older than 20 h - discarded.");
+                _store.DeleteScanRun();
+                return null;
+            }
+
+            return run;
+        }
+
+        public void DiscardUnfinishedScan()
+        {
+            _store.DeleteScanRun();
+        }
+
+        private void ReportTaskProgress(IProgress<double> progress)
+        {
+            if (progress == null) return;
+            lock (_progLock)
+            {
+                if (_prog != null && _prog.Total > 0) progress.Report(Math.Min(100.0, 100.0 * _prog.Done / _prog.Total));
+            }
+        }
+
+        /// <summary>Writes health-state.json and scan-run.json (atomic temp+rename). Throttled unless forced.</summary>
+        private void Checkpoint(HealthState state, bool force)
+        {
+            lock (_progLock)
+            {
+                if (!force && DateTime.UtcNow - _lastCheckpointUtc < CheckpointInterval) return;
+                _lastCheckpointUtc = DateTime.UtcNow;
+                try
+                {
+                    if (state != null) { lock (state) _store.SaveState(state); }
+                    if (_run != null)
+                    {
+                        _run.DoneKeys = _runDone.ToList();
+                        _run.UpdatedUtc = DateTime.UtcNow.ToString("o");
+                        _store.SaveScanRun(_run);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warn("IptvMapper.Health: checkpoint failed: " + ex.GetType().Name);
+                }
+            }
+        }
+
+        /// <summary>Server shutdown: persist current progress of a running scan.</summary>
+        public void CheckpointNow()
+        {
+            HealthState st = null;
+            lock (_progLock) { st = _activeState; }
+            Checkpoint(st, true);
+        }
+
+        private HealthState _activeState;
         // ---------------------------------------------------------------- health scan
 
         private class ScanTarget
@@ -252,61 +407,225 @@ namespace Claw.Emby.IptvMapper.Health
             public string Url;
         }
 
-        public async Task<string> RunScanAsync(string trigger, CancellationToken ct, IProgress<double> progress = null)
+        private class TunerScanPlan
+        {
+            public TunerDescriptor Tuner;
+            public TunerHealthSettings Settings;
+            public List<ScanTarget> Targets = new List<ScanTarget>();
+            public bool FetchFailed;
+        }
+
+        /// <summary>
+        /// Runs (or resumes) the channel health scan. An unfinished scan saved in scan-run.json is resumed (remaining channels only,
+        /// fresh M3U URLs) unless <paramref name="startOver"/> is true or it is older than 20 h.
+        /// </summary>
+        public async Task<string> RunScanAsync(string trigger, CancellationToken ct, IProgress<double> progress = null, bool startOver = false)
         {
             if (!PluginEnabled) { return "Health scan skipped - plugin disabled on the General tab."; }
             await _runLock.WaitAsync(ct).ConfigureAwait(false);
             _currentJob = "scan";
+            var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            lock (_progLock) { _jobCts = linked; }
+            var token = linked.Token;
+            HealthState state = null;
+            var completed = false;
             try
             {
                 var s = Settings;
                 var disabled = DisabledManagementIds();
-                var state = _store.LoadState();
-                var totals = new Dictionary<string, int>();
-                var tuners = GetTuners();
-                var done = 0;
-                var totalAll = 0;
+                state = _store.LoadState();
+                lock (_progLock) { _activeState = state; }
 
-                foreach (var t in tuners)
+                var run = GetUnfinishedScan();
+                if (run == null && (string.Equals(trigger, "resume", StringComparison.OrdinalIgnoreCase) ||
+                    (string.Equals(trigger, "scheduled", StringComparison.OrdinalIgnoreCase) && HealthSchedulerTask.RanToday(_store.LoadState().LastScanRunLocal, DateTime.Now.ToString("yyyy-MM-dd")))))
+                {
+                    // Another caller already finished/resumed it while we waited for the run lock.
+                    return "No unfinished health scan to resume.";
+                }
+                if (run != null && startOver)
+                {
+                    _store.DeleteScanRun();
+                    run = null;
+                }
+
+                var resumed = run != null;
+                if (!resumed)
+                {
+                    run = new ScanRunRecord { RunId = Guid.NewGuid().ToString("N"), Trigger = trigger, StartedUtc = DateTime.UtcNow.ToString("o") };
+                }
+
+                lock (_progLock)
+                {
+                    _run = run;
+                    _runDone.Clear();
+                    foreach (var k in run.DoneKeys ?? new List<string>()) _runDone.Add(k);
+                    _prog = new HealthProgress { JobType = "scan", Trigger = resumed ? (run.Trigger + ", resumed") : trigger, RunId = run.RunId, StartedUtc = run.StartedUtc, Running = true };
+                }
+
+                if (resumed) _logger.Info("IptvMapper.Health: resuming unfinished health scan (" + run.Trigger + ", started " + run.StartedUtc + ") - " + ScanResumeRules.Remaining(run) + " channels left.");
+
+                // Build the plan from fresh M3U lists.
+                var plans = new List<TunerScanPlan>();
+                foreach (var t in GetTuners())
                 {
                     var ts = HealthDefaults.ForTuner(s, t.Id);
                     if (!ts.Enabled) continue;
-                    await WaitForIdleAsync(s, ct, progress, "health scan").ConfigureAwait(false);
-                    var (channels, error) = await FetchM3uAsync(t, ct).ConfigureAwait(false);
+                    await WaitForIdleAsync(s, token, progress, "health scan").ConfigureAwait(false);
+                    var plan = new TunerScanPlan { Tuner = t, Settings = ts };
+                    var (channels, error) = await FetchM3uAsync(t, token).ConfigureAwait(false);
                     if (channels == null)
                     {
                         _logger.Warn("IptvMapper.Health: scan skipped tuner " + t.Id.Substring(0, 8) + ": " + error);
+                        plan.FetchFailed = true;
+                        plans.Add(plan);
                         continue;
                     }
 
                     var keys = ChannelKeys.UniqueKeys(t.Id, channels);
                     var disabledKeys = DisabledKeysForTuner(t.Id, disabled);
-                    var targets = new List<ScanTarget>();
                     var seenKeys = new HashSet<string>(StringComparer.Ordinal);
                     for (var i = 0; i < channels.Count; i++)
                     {
                         var c = channels[i];
                         if (!seenKeys.Add(keys[i])) continue; // duplicate entries collapse into one channel
                         if (disabledKeys.Contains(keys[i])) continue; // disabled in Emby channel management: skipped
-                        targets.Add(new ScanTarget { Key = keys[i], Name = c.Name, Url = c.StreamUrl });
+                        plan.Targets.Add(new ScanTarget { Key = keys[i], Name = c.Name, Url = c.StreamUrl });
                     }
 
-                    totalAll += targets.Count;
-                    await ScanTunerAsync(t, ts, targets, s, state, ct, progress, () => { done++; if (totalAll > 0) progress?.Report(100.0 * done / Math.Max(totalAll, done)); }).ConfigureAwait(false);
+                    plans.Add(plan);
                 }
 
-                state.LastScanSummary = "Health scan (" + trigger + ") finished " + DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+                lock (_progLock)
+                {
+                    if (!resumed)
+                    {
+                        foreach (var p in plans.Where(p => !p.FetchFailed))
+                        {
+                            foreach (var tg in p.Targets)
+                            {
+                                run.Targets.Add(new ScanRunTarget { Key = tg.Key, Name = tg.Name, TunerHostId = p.Tuner.Id, TunerName = p.Tuner.Name });
+                            }
+                        }
+                    }
+
+                    // Targets of this run (stored key list) - on resume, drop fresh channels that were not part of the run,
+                    // and drop channels already done in this run.
+                    var runKeys = new HashSet<string>(run.Targets.Select(x => x.Key), StringComparer.Ordinal);
+                    var freshKeys = new HashSet<string>(plans.SelectMany(p => p.Targets).Select(x => x.Key), StringComparer.Ordinal);
+                    foreach (var p in plans)
+                    {
+                        p.Targets = p.Targets.Where(x => runKeys.Contains(x.Key) && !_runDone.Contains(x.Key)).ToList();
+                    }
+
+                    // Run targets whose tuner M3U could not be fetched stay pending (retried on the next resume).
+                    var failedTuners = new HashSet<string>(plans.Where(p => p.FetchFailed).Select(p => p.Tuner.Id), StringComparer.Ordinal);
+                    var missing = run.Targets.Where(x => !_runDone.Contains(x.Key) && !freshKeys.Contains(x.Key) && !failedTuners.Contains(x.TunerHostId)).ToList();
+                    if (missing.Count > 0)
+                    {
+                        _logger.Info("IptvMapper.Health: " + missing.Count + " channel(s) of the unfinished scan are no longer in the M3U - skipped.");
+                        foreach (var m in missing) _runDone.Add(m.Key);
+                    }
+
+                    _prog.Total = run.Targets.Count;
+                    _prog.Done = run.Targets.Count(x => _runDone.Contains(x.Key));
+                    foreach (var rt in run.Targets)
+                    {
+                        var tp = _prog.Tuners.FirstOrDefault(x => x.TunerHostId == rt.TunerHostId);
+                        if (tp == null) { tp = new TunerProgress { TunerHostId = rt.TunerHostId, TunerName = rt.TunerName }; _prog.Tuners.Add(tp); }
+                        tp.Total++;
+                        if (_runDone.Contains(rt.Key)) tp.Done++;
+                    }
+                }
+
+                Checkpoint(state, true);
+                ReportTaskProgress(progress);
+
+                foreach (var p in plans)
+                {
+                    if (p.FetchFailed || p.Targets.Count == 0) continue;
+                    await WaitForIdleAsync(s, token, progress, "health scan").ConfigureAwait(false);
+                    await ScanTunerAsync(p.Tuner, p.Settings, p.Targets, s, state, token, progress).ConfigureAwait(false);
+                }
+
+                var pending = 0;
+                var failedIds = new HashSet<string>(plans.Where(p => p.FetchFailed).Select(p => p.Tuner.Id), StringComparer.Ordinal);
+                lock (_progLock)
+                {
+                    pending = run.Targets.Count(x => !_runDone.Contains(x.Key) && failedIds.Contains(x.TunerHostId));
+                }
+
+                if (pending > 0)
+                {
+                    state.LastScanSummary = "Health scan (" + run.Trigger + ") paused: M3U fetch failed for a tuner, " + pending + " channels left (will resume)";
+                    Checkpoint(state, true);
+                    _logger.Info("IptvMapper.Health: " + state.LastScanSummary);
+                    return state.LastScanSummary;
+                }
+
+                completed = true;
+                state.LastScanSummary = "Health scan (" + run.Trigger + (resumed ? ", resumed" : "") + ") finished " + DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+                if (string.Equals(run.Trigger, "scheduled", StringComparison.OrdinalIgnoreCase))
+                {
+                    // The scheduled scan counts as done for the day only when it completes.
+                    state.LastScanRunLocal = DateTime.Now.ToString("o");
+                }
+
+                lock (_progLock) { _run = null; }
+                _store.DeleteScanRun();
                 _store.SaveState(state);
                 _logger.Info("IptvMapper.Health: " + state.LastScanSummary);
                 return state.LastScanSummary;
             }
+            catch (OperationCanceledException)
+            {
+                if (state != null)
+                {
+                    state.LastScanSummary = "Health scan interrupted " + DateTime.Now.ToString("yyyy-MM-dd HH:mm") + " - progress saved, will resume";
+                }
+
+                _logger.Info("IptvMapper.Health: health scan cancelled - checkpoint saved.");
+                throw;
+            }
             finally
             {
+                if (!completed) Checkpoint(state, true);
+                lock (_progLock)
+                {
+                    _prog = null;
+                    _run = null;
+                    _activeState = null;
+                    _jobCts = null;
+                }
+
+                linked.Dispose();
                 _currentJob = null;
                 _runLock.Release();
             }
         }
 
+        private static DateTime RunStartedLocal(ScanRunRecord run)
+        {
+            DateTime d;
+            if (run != null && DateTime.TryParse(run.StartedUtc, null, System.Globalization.DateTimeStyles.RoundtripKind, out d)) return d.ToLocalTime();
+            return DateTime.Now;
+        }
+
+        /// <summary>Cancels the running job (its progress is checkpointed).</summary>
+        public void CancelRunningJob()
+        {
+            lock (_progLock) { try { _jobCts?.Cancel(); } catch { } }
+        }
+
+        /// <summary>Startup: resume a saved unfinished scan if the plugin is enabled (waits for idle inside the scan).</summary>
+        public async Task ResumeUnfinishedScanIfAnyAsync(string why)
+        {
+            if (!PluginEnabled) return;
+            var run = GetUnfinishedScan();
+            if (run == null || _currentJob != null) return;
+            _logger.Info("IptvMapper.Health: " + why + " - unfinished health scan found (" + ScanResumeRules.Remaining(run) + " channels left), resuming.");
+            await RunScanAsync("resume", CancellationToken.None).ConfigureAwait(false);
+        }
         /// <summary>Stable keys of channels disabled in Emby channel management, derived from Emby's tuner channel cache.</summary>
         private HashSet<string> DisabledKeysForTuner(string tunerId, HashSet<string> disabledManagementIds)
         {
@@ -338,7 +657,7 @@ namespace Claw.Emby.IptvMapper.Health
                 return new List<Api.TunerCacheEntry>();
             }
         }
-        private async Task ScanTunerAsync(TunerDescriptor t, TunerHealthSettings ts, List<ScanTarget> targets, HealthSettings s, HealthState state, CancellationToken ct, IProgress<double> progress, Action onOne)
+        private async Task ScanTunerAsync(TunerDescriptor t, TunerHealthSettings ts, List<ScanTarget> targets, HealthSettings s, HealthState state, CancellationToken ct, IProgress<double> progress)
         {
             var slots = Math.Max(1, ts.Slots);
             var queue = new Queue<ScanTarget>(targets);
@@ -357,6 +676,8 @@ namespace Claw.Emby.IptvMapper.Health
                         if (queue.Count == 0) return;
                         target = queue.Dequeue();
                     }
+
+                    lock (_progLock) { if (_prog != null) _prog.CurrentTunerName = t.Name; }
 
                     // pause while playback is active
                     await WaitForIdleAsync(s, ct, progress, "health scan").ConfigureAwait(false);
@@ -398,7 +719,25 @@ namespace Claw.Emby.IptvMapper.Health
                     }
 
                     ApplyResult(state, t, target, pr, ts.FailureThreshold, s);
-                    onOne();
+                    lock (_progLock)
+                    {
+                        if (_run != null) _runDone.Add(target.Key);
+                        if (_prog != null)
+                        {
+                            var offline = pr.Verdict == ProbeVerdict.Offline;
+                            _prog.Done++;
+                            if (offline) _prog.Offline++; else if (pr.Verdict == ProbeVerdict.Online) _prog.Online++;
+                            var tp = _prog.Tuners.FirstOrDefault(x => x.TunerHostId == t.Id);
+                            if (tp != null)
+                            {
+                                tp.Done++;
+                                if (offline) tp.Offline++; else if (pr.Verdict == ProbeVerdict.Online) tp.Online++;
+                            }
+                        }
+                    }
+
+                    Checkpoint(state, false);
+                    ReportTaskProgress(progress);
                 }
             }).ToArray();
 

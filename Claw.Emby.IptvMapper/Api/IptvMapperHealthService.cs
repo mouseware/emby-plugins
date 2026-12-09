@@ -27,7 +27,22 @@ namespace Claw.Emby.IptvMapper.Api
 
     [Route("/IptvMapper/Health/RunScan", "POST", Summary = "IPTV Channel Mapper: run the channel health scan now")]
     [Authenticated(Roles = "Admin")]
-    public class RunIptvScan : IReturn<HealthActionResult> { }
+    public class RunIptvScan : IReturn<HealthActionResult> { public bool StartOver { get; set; } }
+
+    [Route("/IptvMapper/Health/Progress", "GET", Summary = "IPTV Channel Mapper: live progress of the running health scan / lineup diff")]
+    [Authenticated(Roles = "Admin")]
+    public class GetIptvHealthProgress : IReturn<HealthProgressDto> { }
+
+    public class HealthProgressDto
+    {
+        public HealthProgress Progress { get; set; }
+        public string CurrentJob { get; set; }
+        public bool Idle { get; set; }
+        public List<ChannelHealthRecord> Results { get; set; } = new List<ChannelHealthRecord>();
+        public string LastScanSummary { get; set; }
+        public string LastDiffSummary { get; set; }
+        public List<DiffRun> History { get; set; } = new List<DiffRun>();
+    }
 
     [Route("/IptvMapper/Health/TestEmail", "POST", Summary = "IPTV Channel Mapper: send a test email with the saved email settings")]
     [Authenticated(Roles = "Admin")]
@@ -82,6 +97,7 @@ namespace Claw.Emby.IptvMapper.Api
         public string LastDiffSummary { get; set; }
         public string LastScanSummary { get; set; }
         public string CurrentJob { get; set; }
+        public HealthProgress Progress { get; set; }
         public bool Idle { get; set; }
     }
 
@@ -126,6 +142,21 @@ namespace Claw.Emby.IptvMapper.Api
             return BuildDto();
         }
 
+        public object Get(GetIptvHealthProgress request)
+        {
+            var state = _engine.Store.LoadState();
+            return new HealthProgressDto
+            {
+                Progress = _engine.GetProgress(),
+                CurrentJob = _engine.CurrentJob,
+                Idle = _engine.IsIdle(),
+                Results = state.Channels.OrderBy(c => c.TunerName).ThenBy(c => c.ChannelName).ToList(),
+                LastScanSummary = state.LastScanSummary,
+                LastDiffSummary = state.LastDiffSummary,
+                History = _engine.Store.LoadHistory()
+            };
+        }
+
         private HealthDto BuildDto()
         {
             var s = _engine.Settings;
@@ -157,6 +188,7 @@ namespace Claw.Emby.IptvMapper.Api
                 LastDiffSummary = state.LastDiffSummary,
                 LastScanSummary = state.LastScanSummary,
                 CurrentJob = _engine.CurrentJob,
+                Progress = _engine.GetProgress(),
                 Idle = _engine.IsIdle()
             };
 
@@ -239,26 +271,34 @@ namespace Claw.Emby.IptvMapper.Api
             return BuildDto();
         }
 
-        public async Task<object> Post(RunIptvDiff request)
+        public Task<object> Post(RunIptvDiff request)
         {
             if (!_engine.PluginEnabled) return Task.FromResult<object>(new HealthActionResult { Ok = false, Message = "IPTV Channel Mapper is disabled on the General tab." });
             if (_engine.CurrentJob != null) return Task.FromResult<object>(new HealthActionResult { Ok = false, Message = "A " + _engine.CurrentJob + " job is already running." });
-            var run = await _engine.RunDiffAsync("manual", CancellationToken.None).ConfigureAwait(false);
-            return new HealthActionResult { Ok = true, Message = HealthEmail.DiffSubject(run) };
+            _ = Task.Run(async () =>
+            {
+                try { await _engine.RunDiffAsync("manual", CancellationToken.None).ConfigureAwait(false); }
+                catch (Exception ex) { _logger.Error("IptvMapper.Health: manual diff failed: " + ex.GetType().Name); }
+            });
+            return Task.FromResult<object>(new HealthActionResult { Ok = true, Message = "Lineup diff started." });
         }
 
         public Task<object> Post(RunIptvScan request)
         {
             if (!_engine.PluginEnabled) return Task.FromResult<object>(new HealthActionResult { Ok = false, Message = "IPTV Channel Mapper is disabled on the General tab." });
             if (_engine.CurrentJob != null) return Task.FromResult<object>(new HealthActionResult { Ok = false, Message = "A " + _engine.CurrentJob + " job is already running." });
-            var s = _engine.Settings;
-            if (s.OnlyWhenIdle && !_engine.IsIdle()) return Task.FromResult<object>(new HealthActionResult { Ok = false, Message = "Playback is active and only-scan-when-idle is on. Try again later." });
+            var unfinished = _engine.GetUnfinishedScan();
+            var resume = unfinished != null && !request.StartOver;
+            var left = resume ? ScanResumeRules.Remaining(unfinished) : 0;
+            var startOver = request.StartOver;
             _ = Task.Run(async () =>
             {
-                try { await _engine.RunScanAsync("manual", CancellationToken.None).ConfigureAwait(false); }
+                try { await _engine.RunScanAsync("manual", CancellationToken.None, null, startOver).ConfigureAwait(false); }
                 catch (Exception ex) { _logger.Error("IptvMapper.Health: manual scan failed: " + ex.GetType().Name); }
             });
-            return Task.FromResult<object>(new HealthActionResult { Ok = true, Message = "Health scan started." });
+            var msg = resume ? "Resuming the unfinished health scan (" + left + " channels left)." : "Health scan started.";
+            if (!_engine.IsIdle() && _engine.Settings.OnlyWhenIdle) msg += " Playback is active - it will pause and continue when idle.";
+            return Task.FromResult<object>(new HealthActionResult { Ok = true, Message = msg });
         }
 
         public async Task<object> Post(SendIptvTestEmail request)

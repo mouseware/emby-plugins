@@ -103,6 +103,25 @@ namespace Claw.Emby.IptvMapper.Health
             }
         }
 
+        private string ScanRunPath => Path.Combine(_dir, "scan-run.json");
+
+        public ScanRunRecord LoadScanRun()
+        {
+            lock (_lock) return Read<ScanRunRecord>(ScanRunPath);
+        }
+
+        public void SaveScanRun(ScanRunRecord r)
+        {
+            lock (_lock) Write(ScanRunPath, r);
+        }
+
+        public void DeleteScanRun()
+        {
+            lock (_lock)
+            {
+                try { if (File.Exists(ScanRunPath)) File.Delete(ScanRunPath); } catch { }
+            }
+        }
         private static T Read<T>(string path) where T : class
         {
             try

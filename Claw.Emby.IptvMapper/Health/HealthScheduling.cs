@@ -63,21 +63,45 @@ namespace Claw.Emby.IptvMapper.Health
             {
                 return; // General tab: plugin disabled -> no Health schedules
             }
+
             var now = DateTime.Now;
             var state = _engine.Store.LoadState();
             var today = now.ToString("yyyy-MM-dd");
 
-            if (s.DiffEnabled && Due(now, s.DiffTime) && !RanToday(state.LastDiffRunLocal, today))
+            if (ScanResumeRules.ShouldStartScheduledDiff(s.DiffEnabled, Due(now, s.DiffTime), RanToday(state.LastDiffRunLocal, today), _engine.CurrentJob != null))
             {
-                state.LastDiffRunLocal = now.ToString("o");
-                _engine.Store.SaveState(state);
-                try { await _engine.RunDiffAsync("scheduled", cancellationToken, progress).ConfigureAwait(false); }
+                // "Started" is tracked in memory (CurrentJob); LastDiffRunLocal is written only when the diff completes,
+                // so an interrupted diff is retried on a later tick instead of being lost for the day.
+                try
+                {
+                    await _engine.RunDiffAsync("scheduled", cancellationToken, progress).ConfigureAwait(false);
+                    state = _engine.Store.LoadState();
+                    state.LastDiffRunLocal = DateTime.Now.ToString("o");
+                    _engine.Store.SaveState(state);
+                }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex) { _logger.Error("IptvMapper.Health: scheduled diff failed: " + ex.GetType().Name); }
             }
 
             state = _engine.Store.LoadState();
-            if (s.ScanEnabled && Due(now, s.ScanTime) && !RanToday(state.LastScanRunLocal, today))
+            var unfinished = _engine.GetUnfinishedScan();
+            var jobRunning = _engine.CurrentJob != null;
+
+            if (unfinished != null && !jobRunning)
+            {
+                if (s.OnlyWhenIdle && !_engine.IsIdle())
+                {
+                    _logger.Info("IptvMapper.Health: unfinished health scan waiting to resume - playback active.");
+                    return;
+                }
+
+                try { await _engine.RunScanAsync("resume", cancellationToken, progress).ConfigureAwait(false); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex) { _logger.Error("IptvMapper.Health: resumed scan failed: " + ex.GetType().Name); }
+                return;
+            }
+
+            if (ScanResumeRules.ShouldStartScheduledScan(s.ScanEnabled, Due(now, s.ScanTime), RanToday(state.LastScanRunLocal, today), jobRunning, unfinished != null))
             {
                 if (s.OnlyWhenIdle && !_engine.IsIdle())
                 {
@@ -85,8 +109,7 @@ namespace Claw.Emby.IptvMapper.Health
                     return; // try again on the next 15-minute tick
                 }
 
-                state.LastScanRunLocal = now.ToString("o");
-                _engine.Store.SaveState(state);
+                // LastScanRunLocal is set by the engine only when the scan completes.
                 try { await _engine.RunScanAsync("scheduled", cancellationToken, progress).ConfigureAwait(false); }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex) { _logger.Error("IptvMapper.Health: scheduled scan failed: " + ex.GetType().Name); }
@@ -129,6 +152,17 @@ namespace Claw.Emby.IptvMapper.Health
             _sessions.PlaybackStart += OnPlaybackStart;
             _sessions.PlaybackStopped += OnPlaybackStopped;
             _library.ItemAdded += OnItemChanged;
+
+            // Resume an unfinished health scan (saved checkpoint) in the background once idle.
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(60)).ConfigureAwait(false);
+                    await _engine.ResumeUnfinishedScanIfAnyAsync("startup").ConfigureAwait(false);
+                }
+                catch (Exception ex) { _logger.Debug("IptvMapper.Health: startup resume error " + ex.GetType().Name); }
+            });
             _library.ItemUpdated += OnItemChanged;
         }
 
@@ -157,6 +191,8 @@ namespace Claw.Emby.IptvMapper.Health
             _library.ItemAdded -= OnItemChanged;
             _library.ItemUpdated -= OnItemChanged;
             lock (_timerLock) { _reapplyTimer?.Dispose(); }
+            _engine.CancelRunningJob();
+            _engine.CheckpointNow();
         }
     }
 }

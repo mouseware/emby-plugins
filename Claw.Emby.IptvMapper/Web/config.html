@@ -130,6 +130,12 @@
     .iptvMapperPage .iptvm-health input[type=time]{width:9em}
     .iptvMapperPage .iptvm-health .iptvm-h-grid>input[type=text],.iptvMapperPage .iptvm-health .iptvm-h-grid>input[type=password]{max-width:28em}
     .iptvMapperPage .iptvm-h-results td.iptvm-h-offline{color:#ff6b6b;font-weight:600}.iptvMapperPage .iptvm-h-results td.iptvm-h-online{color:#6fdc6a}
+.iptvMapperPage .iptvm-h-progress{margin:.5em 0 .2em;max-width:60em}
+.iptvMapperPage .iptvm-h-progress-track{height:.7em;border-radius:.35em;background:rgba(255,255,255,.12);overflow:hidden}
+.iptvMapperPage .iptvm-h-progress-fill{height:100%;width:0;background:#52b54b;transition:width .4s}
+.iptvMapperPage .iptvm-h-progress.iptvm-h-paused .iptvm-h-progress-fill{background:#e0a800}
+.iptvMapperPage .iptvm-h-progress.iptvm-h-waiting .iptvm-h-progress-fill{background:#888}
+.iptvMapperPage .iptvm-h-progress-text{margin-top:.3em;font-weight:600}
 .iptvMapperPage .iptvm-general-form h3{margin:1.2em 0 .5em}
 .iptvMapperPage .iptvm-gdesc{max-width:60em;margin:.3em 0 .7em}
 .iptvMapperPage .iptvm-checkline{display:flex;gap:.5em;align-items:center}
@@ -236,10 +242,16 @@
             <button type="button" class="iptvm-btn iptvm-btn-primary iptvm-h-save">Save settings</button>
             <button type="button" class="iptvm-btn iptvm-h-rundiff" title="Fetch each tuner's M3U now and compare with the previous snapshot">Run lineup diff now</button>
             <button type="button" class="iptvm-btn iptvm-h-runscan" title="Probe enabled channels now (throttled per tuner)">Run health scan now</button>
+            <button type="button" class="iptvm-btn iptvm-h-startover" style="display:none" title="Discard the unfinished scan and scan every enabled channel again">Start over</button>
             <button type="button" class="iptvm-btn iptvm-h-refresh">&#x21BB; Refresh</button>
             <span class="iptvm-small iptvm-h-msg"></span>
           </div>
           <div class="iptvm-small iptvm-muted iptvm-h-status"></div>
+          <div class="iptvm-h-progress" style="display:none" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+            <div class="iptvm-h-progress-track"><div class="iptvm-h-progress-fill"></div></div>
+            <div class="iptvm-small iptvm-h-progress-text"></div>
+            <div class="iptvm-small iptvm-muted iptvm-h-progress-tuners"></div>
+          </div>
 
           <h3>Schedules</h3>
           <div class="iptvm-h-grid">

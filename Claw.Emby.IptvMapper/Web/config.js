@@ -1936,6 +1936,11 @@ define([], function () {
       if (d.LastDiffSummary) st.push("Last diff: " + d.LastDiffSummary);
       if (d.LastScanSummary) st.push(d.LastScanSummary);
       $(".iptvm-h-status").textContent = st.join("  |  ");
+      renderHealthResults(d);
+      renderHealthProgress(d.Progress);
+      if (d.Progress && d.Progress.Running) { H.wasRunning = true; scheduleHealthPoll(); }
+    }
+    function renderHealthResults(d) {
       // results
       var rb = $(".iptvm-h-results-body");
       var res = d.Results || [];
@@ -1990,11 +1995,87 @@ define([], function () {
         H.data = d; renderHealth(d); $(".iptvm-h-smtppassclear").checked = false; hMsg("Settings saved.");
       }, function (err) { errorText(err).then(function (m) { hMsg("Save failed: " + m, true); }); });
     }
-    function runHealthJob(path, label) {
+    // ------------------------------------------------------------ live progress (1.5.1)
+    function hClock(iso) {
+      if (!iso) return "";
+      var d = new Date(iso);
+      return isNaN(d.getTime()) ? "" : d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    }
+    function healthProgressText(p) {
+      if (!p || !p.JobType) return "";
+      var total = p.Total || 0, done = p.Done || 0;
+      if (p.JobType === "diff") {
+        var t = "Lineup diff: checking tuner " + Math.min(done + 1, Math.max(total, 1)) + " of " + total;
+        if (p.CurrentTunerName) t += " - " + p.CurrentTunerName;
+        return t;
+      }
+      if (!p.Running && p.Resumable) {
+        return "Unfinished scan: " + done + " of " + total + " done, " + (p.Remaining != null ? p.Remaining : total - done) + " left - resumes automatically when idle";
+      }
+      if (p.PausedForPlayback) return "Paused: playback active" + (p.PausedSinceUtc ? " (since " + hClock(p.PausedSinceUtc) + ")" : "");
+      var s = "Scanning " + done + " of " + total;
+      if (p.CurrentTunerName) s += " - " + p.CurrentTunerName;
+      s += " - " + (p.Offline || 0) + " offline so far";
+      return s;
+    }
+    function healthProgressTuners(p) {
+      if (!p || p.JobType !== "scan" || !p.Tuners || !p.Tuners.length) return "";
+      return p.Tuners.map(function (t) {
+        return (t.TunerName || "M3U") + ": " + (t.Done || 0) + "/" + (t.Total || 0) + " (" + (t.Online || 0) + " online, " + (t.Offline || 0) + " offline)";
+      }).join("  |  ");
+    }
+    function renderHealthProgress(p) {
+      var box = $(".iptvm-h-progress");
+      var btn = $(".iptvm-h-runscan");
+      var over = $(".iptvm-h-startover");
+      var show = !!(p && p.JobType && (p.Running || p.Resumable));
+      box.style.display = show ? "" : "none";
+      box.classList.toggle("iptvm-h-paused", !!(p && p.PausedForPlayback));
+      box.classList.toggle("iptvm-h-waiting", !!(p && !p.Running && p.Resumable));
+      if (show) {
+        var pct = p.Total > 0 ? Math.round(100 * (p.Done || 0) / p.Total) : 0;
+        $(".iptvm-h-progress-fill").style.width = pct + "%";
+        box.setAttribute("aria-valuenow", String(pct));
+        $(".iptvm-h-progress-text").textContent = healthProgressText(p);
+        $(".iptvm-h-progress-tuners").textContent = healthProgressTuners(p);
+      }
+      var resumable = !!(p && p.JobType === "scan" && p.Resumable && !p.Running);
+      btn.textContent = resumable ? "Resume scan (" + (p.Remaining || 0) + " left)" : "Run health scan now";
+      over.style.display = resumable ? "" : "none";
+      var running = !!(p && p.Running);
+      btn.disabled = running;
+      $(".iptvm-h-rundiff").disabled = running;
+    }
+    function healthPaneVisible() {
+      var pane = view.querySelector('.iptvm-pane[data-ipane="health"]');
+      return !!pane && pane.style.display !== "none" && !document.hidden && document.body.contains(view) && view.offsetParent !== null;
+    }
+    function stopHealthPoll() { if (H.poll) { clearTimeout(H.poll); H.poll = null; } }
+    function scheduleHealthPoll() {
+      stopHealthPoll();
+      if (!healthPaneVisible()) return;
+      H.poll = setTimeout(pollHealthProgress, 3000);
+    }
+    function pollHealthProgress() {
+      H.poll = null;
+      if (!healthPaneVisible()) return;
+      return hApi("GET", "IptvMapper/Health/Progress").then(function (d) {
+        var p = d && d.Progress;
+        renderHealthProgress(p);
+        if (d) renderHealthResults(d);
+        var active = !!(p && p.Running);
+        if (!active && H.wasRunning) { H.wasRunning = false; loadHealth(); return; }
+        H.wasRunning = active;
+        if (active) scheduleHealthPoll();
+      }, function () { scheduleHealthPoll(); });
+    }
+    function runHealthJob(path, label, startOver) {
       hMsg(label + "...");
-      return hApi("POST", path).then(function (r) {
+      var q = startOver ? (path + "?StartOver=true") : path;
+      return hApi("POST", q).then(function (r) {
         hMsg((r && r.Message) || (label + " started."), r && r.Ok === false);
-        setTimeout(loadHealth, 1500);
+        H.wasRunning = !(r && r.Ok === false);
+        setTimeout(function () { pollHealthProgress(); }, 800);
       }, function (err) { errorText(err).then(function (m) { hMsg(label + " failed: " + m, true); }); });
     }
     // ------------------------------------------------------------ tabs + General (master switch, about)
@@ -2004,6 +2085,7 @@ define([], function () {
       Array.prototype.forEach.call(view.querySelectorAll(".iptvm-pane"), function (p) { p.style.display = p.getAttribute("data-ipane") === t ? "" : "none"; });
       if (t === "general") loadGeneral();
       if (t === "health") loadHealth();
+      if (t !== "health") stopHealthPoll();
     }
     function renderOff() {
       var off = isOff();
@@ -2447,6 +2529,7 @@ define([], function () {
       $(".iptvm-h-save").addEventListener("click", saveHealth);
       $(".iptvm-h-rundiff").addEventListener("click", function () { runHealthJob("IptvMapper/Health/RunDiff", "Lineup diff"); });
       $(".iptvm-h-runscan").addEventListener("click", function () { runHealthJob("IptvMapper/Health/RunScan", "Health scan"); });
+    $(".iptvm-h-startover").addEventListener("click", function () { if (window.confirm("Discard the unfinished scan and start a new scan of all enabled channels?")) runHealthJob("IptvMapper/Health/RunScan", "Health scan", true); });
       $(".iptvm-h-refresh").addEventListener("click", function () { loadHealth(); });
       $(".iptvm-h-testemail").addEventListener("click", function () {
         var el = $(".iptvm-h-emailmsg"); el.textContent = "Sending...";
@@ -2485,7 +2568,12 @@ define([], function () {
       window.addEventListener("beforeunload", onBeforeUnload);
       if (!S.loaded || !pendingCount()) loadAll();
     });
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) stopHealthPoll();
+      else if (H.wasRunning) scheduleHealthPoll();
+    });
     view.addEventListener("viewhide", function () {
+      stopHealthPoll();
       closeCombo();
       document.removeEventListener("keydown", onDocKeydown);
       document.removeEventListener("mousedown", onDocMouseDown, true);

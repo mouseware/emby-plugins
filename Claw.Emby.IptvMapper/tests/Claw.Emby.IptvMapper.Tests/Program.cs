@@ -33,6 +33,7 @@ class Program
         EmailBodyTests();
         RedactTests();
         await ProbeServerTests();
+        ResumeTests();
         Console.WriteLine(T.P + " passed, " + T.F + " failed");
         return T.F == 0 ? 0 : 1;
     }
@@ -280,5 +281,53 @@ class Program
             r = await prober.ProbeAsync(srv.Url("/loop"), opt, CancellationToken.None);
             T.Ok(r.Verdict == ProbeVerdict.Offline && (r.Reason ?? "").Contains("too many redirects"), "Probe: redirect loop stops at max 5");
         }
+    }
+
+    static void ResumeTests()
+    {
+        var now = new DateTime(2026, 12, 9, 22, 0, 0, DateTimeKind.Utc);
+        var run = new ScanRunRecord { RunId = "r1", Trigger = "scheduled", StartedUtc = now.AddHours(-2).ToString("o") };
+        run.Targets.Add(new ScanRunTarget { Key = "a|tvg:1", TunerHostId = "a" });
+        run.Targets.Add(new ScanRunTarget { Key = "a|tvg:2", TunerHostId = "a" });
+        run.Targets.Add(new ScanRunTarget { Key = "b|tvg:3", TunerHostId = "b" });
+        run.DoneKeys.Add("a|tvg:1");
+        T.Ok(ScanResumeRules.Remaining(run) == 2, "Resume: remaining = targets - done (2)");
+        T.Ok(!ScanResumeRules.IsStale(run, now), "Resume: 2 h old run is not stale");
+        run.StartedUtc = now.AddHours(-21).ToString("o");
+        T.Ok(ScanResumeRules.IsStale(run, now), "Resume: 21 h old run is stale (discarded)");
+        run.StartedUtc = "garbage";
+        T.Ok(ScanResumeRules.IsStale(run, now), "Resume: unparsable start is stale");
+
+        // scheduler: completion only at end, no duplicate start
+        T.Ok(ScanResumeRules.ShouldStartScheduledScan(true, true, false, false, false), "Scheduler: due, not done today, idle -> start");
+        T.Ok(!ScanResumeRules.ShouldStartScheduledScan(true, true, true, false, false), "Scheduler: already completed today -> no start");
+        T.Ok(!ScanResumeRules.ShouldStartScheduledScan(true, true, false, true, false), "Scheduler: job running -> no duplicate start");
+        T.Ok(!ScanResumeRules.ShouldStartScheduledScan(true, true, false, false, true), "Scheduler: unfinished scan exists -> resume instead of new start");
+        T.Ok(!ScanResumeRules.ShouldStartScheduledScan(true, false, false, false, false), "Scheduler: before configured time -> no start");
+        T.Ok(!ScanResumeRules.ShouldStartScheduledDiff(true, true, false, true), "Scheduler: diff while job running -> no duplicate");
+        T.Ok(ScanResumeRules.ShouldStartScheduledDiff(true, true, false, false), "Scheduler: diff due -> start");
+
+        // checkpoint persistence (atomic temp+rename), no URLs stored
+        var dir = Path.Combine(Path.GetTempPath(), "iptvm-resume-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new HealthStore(dir);
+            T.Ok(store.LoadScanRun() == null, "Checkpoint: no record initially");
+            run.StartedUtc = now.AddHours(-1).ToString("o");
+            store.SaveScanRun(run);
+            store.SaveScanRun(run); // overwrite existing (rename over existing file)
+            var back = store.LoadScanRun();
+            T.Ok(back != null && back.RunId == "r1" && back.Targets.Count == 3 && back.DoneKeys.Count == 1, "Checkpoint: scan-run.json round-trips");
+            var json = File.ReadAllText(Path.Combine(store.Directory, "scan-run.json"));
+            T.Ok(!json.Contains("http"), "Checkpoint: no stream URLs in scan-run.json");
+            T.Ok(!File.Exists(Path.Combine(store.Directory, "scan-run.json.tmp")), "Checkpoint: no temp file left");
+            var st = store.LoadState();
+            st.Channels.Add(new ChannelHealthRecord { Key = "a|tvg:1", Status = "Online" });
+            store.SaveState(st);
+            T.Ok(store.LoadState().Channels.Count == 1, "Checkpoint: health-state saved incrementally");
+            store.DeleteScanRun();
+            T.Ok(store.LoadScanRun() == null, "Checkpoint: completed run deleted");
+        }
+        finally { try { System.IO.Directory.Delete(dir, true); } catch { } }
     }
 }

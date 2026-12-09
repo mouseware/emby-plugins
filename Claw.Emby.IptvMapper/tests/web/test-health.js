@@ -45,6 +45,7 @@ const mock = 'window.__health = ' + JSON.stringify(health) + ';\nwindow.__posts 
 "    return Promise.resolve({}); },",
 "  ajax: function (req) { var p = req.url.split('?')[0];",
 "    if (req.type === 'POST') window.__posts.push({ path: p, data: req.data });",
+"    if (p === 'IptvMapper/Health/Progress') { window.__progressCalls = (window.__progressCalls || 0) + 1; return Promise.resolve(window.__progress || { Progress: null, Results: window.__health.Results, History: window.__health.History }); }",
 "    if (p === 'IptvMapper/Health' || p === 'IptvMapper/Health/Settings') { if (req.type === 'POST' && req.data) { window.__lastSave = JSON.parse(req.data); } return Promise.resolve(window.__health); }",
 "    if (p === 'IptvMapper/Health/RunDiff') return Promise.resolve({ Ok: true, Message: 'IPTV lineup: 0 added, 0 removed' });",
 "    if (p === 'IptvMapper/Health/RunScan') return Promise.resolve({ Ok: true, Message: 'Health scan started.' });",
@@ -131,6 +132,61 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(/About/.test(gtext), 'General: About section present');
   await p.evaluate(() => window.scrollTo(0, 0));
   await p.screenshot({ path: path.join(SHOT, 'general.png'), fullPage: true });
+
+  // ---------------- 1.5.1 live progress / resume
+  const mkProg = (o) => Object.assign({ JobType: 'scan', Trigger: 'manual', RunId: 'r1', StartedUtc: '2026-12-09T22:21:27Z', Total: 306, Done: 45, CurrentTunerName: 'Provider A', PausedForPlayback: false, PausedSinceUtc: null, Online: 43, Offline: 2, Running: true, Resumable: false, Remaining: 261,
+    Tuners: [ { TunerHostId: 'a', TunerName: 'Provider A', Done: 45, Total: 207, Online: 43, Offline: 2 }, { TunerHostId: 'b', TunerName: 'Provider B', Done: 0, Total: 71, Online: 0, Offline: 0 }, { TunerHostId: 'c', TunerName: 'Provider C', Done: 0, Total: 28, Online: 0, Offline: 0 } ] }, o || {});
+  await p.click('.iptvm-tab[data-itab=health]'); await sleep(600);
+  ok(await p.$eval('.iptvm-h-progress', e => e.style.display === 'none'), 'progress hidden when idle');
+  ok((await p.$eval('.iptvm-h-runscan', e => e.textContent.trim())) === 'Run health scan now', 'button: Run health scan now when nothing unfinished');
+  // mid-scan
+  await p.evaluate((pr) => { window.__progress = { Progress: pr, CurrentJob: 'scan', Results: window.__health.Results.concat([{ ChannelName: 'Weather Plus', TunerName: 'Provider A', Status: 'Online', LastCheckUtc: '2026-12-09T22:25:00Z', ConsecutiveFails: 0, Reason: 'MPEG-TS sync 99/99' }]), History: window.__health.History }; window.__health.Progress = pr; }, mkProg());
+  await p.evaluate(() => { window.__health.Progress = null; });
+  await p.evaluate((pr) => { window.__health.Progress = pr; window.__health.Results = window.__progress.Results; }, mkProg());
+  await p.click('.iptvm-h-refresh'); await sleep(500);
+  let txt = await p.$eval('.iptvm-h-progress-text', e => e.textContent);
+  ok(txt === 'Scanning 45 of 306 - Provider A - 2 offline so far', 'progress text: ' + txt);
+  ok(await p.$eval('.iptvm-h-progress', e => e.style.display !== 'none'), 'progress bar visible mid-scan');
+  const w = await p.$eval('.iptvm-h-progress-fill', e => e.style.width);
+  ok(w === '15%', 'progress bar width 15% (' + w + ')');
+  ok(/Provider B: 0\/71/.test(await p.$eval('.iptvm-h-progress-tuners', e => e.textContent)), 'per-tuner progress shown');
+  ok(await p.$eval('.iptvm-h-runscan', e => e.disabled), 'Run scan disabled while a job runs');
+  ok((await p.$$eval('.iptvm-h-results-body tr', t => t.length)) === 8, 'results table updates incrementally (8 rows)');
+  const calls1 = await p.evaluate(() => window.__progressCalls || 0);
+  await sleep(3500);
+  const calls2 = await p.evaluate(() => window.__progressCalls || 0);
+  ok(calls2 > calls1, 'polls /Health/Progress while running (' + calls1 + ' -> ' + calls2 + ')');
+  // unsaved settings edits survive polling
+  await p.$eval('.iptvm-h-smtpuser', e => { e.value = 'typed-but-unsaved'; });
+  await sleep(3500);
+  ok((await p.$eval('.iptvm-h-smtpuser', e => e.value)) === 'typed-but-unsaved', 'polling does not overwrite unsaved settings');
+  await p.evaluate(() => window.scrollTo(0, 0));
+  await p.screenshot({ path: path.join(SHOT, 'health-progress.png'), fullPage: true });
+  // paused
+  await p.evaluate((pr) => { window.__progress = { Progress: pr, Results: window.__health.Results, History: window.__health.History }; window.__health.Progress = pr; }, mkProg({ PausedForPlayback: true, PausedSinceUtc: '2026-12-09T22:40:00Z' }));
+  await sleep(3500);
+  txt = await p.$eval('.iptvm-h-progress-text', e => e.textContent);
+  ok(/^Paused: playback active \(since \d{1,2}:\d{2}\s?[AP]M\)$/.test(txt), 'paused text: ' + txt);
+  ok(await p.$eval('.iptvm-h-progress', e => e.classList.contains('iptvm-h-paused')), 'paused style applied');
+  await p.evaluate(() => window.scrollTo(0, 0));
+  await p.screenshot({ path: path.join(SHOT, 'health-paused.png'), fullPage: true });
+  // unfinished (not running) -> resume button + start over
+  await p.evaluate((pr) => { window.__progress = { Progress: pr, Results: window.__health.Results, History: window.__health.History }; window.__health.Progress = pr; }, mkProg({ Running: false, Resumable: true, Done: 186, Remaining: 120 }));
+  await p.click('.iptvm-h-refresh'); await sleep(500);
+  ok((await p.$eval('.iptvm-h-runscan', e => e.textContent.trim())) === 'Resume scan (120 left)', 'button: Resume scan (120 left)');
+  ok(await p.$eval('.iptvm-h-startover', e => e.style.display !== 'none'), 'Start over visible for unfinished scan');
+  txt = await p.$eval('.iptvm-h-progress-text', e => e.textContent);
+  ok(/Unfinished scan: 186 of 306 done, 120 left/.test(txt), 'unfinished text: ' + txt);
+  const c3 = await p.evaluate(() => window.__progressCalls || 0);
+  await sleep(3500);
+  const c4 = await p.evaluate(() => window.__progressCalls || 0);
+  await sleep(3500);
+  ok((await p.evaluate(() => window.__progressCalls || 0)) === c4 && c4 - c3 <= 1, 'polling stops when no job is running (' + c3 + ' -> ' + c4 + ')');
+  await p.click('.iptvm-h-runscan'); await sleep(400);
+  let posted = await p.evaluate(() => window.__posts.map(x => x.path));
+  ok(posted.includes('IptvMapper/Health/RunScan'), 'Resume posts RunScan');
+  p.on('dialog', d => d.accept());
+  await p.click('.iptvm-h-refresh'); await sleep(400);
   ok(errs.length === 0, 'no page errors ' + errs.join(' | '));
   await b.close(); console.log(passes + ' passed, ' + fails + ' failed'); process.exit(fails ? 1 : 0);
 })();
