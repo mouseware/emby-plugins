@@ -1905,7 +1905,7 @@ define([], function () {
       $(".iptvm-h-scanenabled").checked = !!s.ScanEnabled;
       $(".iptvm-h-scantime").value = s.ScanTime || "04:00";
       $(".iptvm-h-idle").checked = !!s.OnlyWhenIdle;
-      $(".iptvm-h-marker").checked = !!s.AppendOfflineMarker;
+      $(".iptvm-h-marker").checked = s.AppendOfflineMarker !== false; // default ON when the server omits it
       $(".iptvm-h-markertext").value = s.OfflineMarker || " [Offline]";
       $(".iptvm-h-ffprobe").checked = !!s.FfprobeFallback;
       $(".iptvm-h-emailenabled").checked = !!s.EmailEnabled;

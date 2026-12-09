@@ -27,6 +27,7 @@ class Program
         FailureTests();
         MarkerTests();
         LockRulesTests();
+        MarkerXmlDefaultTests();
         SettingsTests();
         ScheduleTests();
         EmailBodyTests();
@@ -137,6 +138,16 @@ class Program
         T.Ok(!HealthLockRules.ShouldReleaseNameLock(false, true, true, true), "Locks: marker not wanted + mapper/user name override -> Name lock kept");
         T.Ok(!HealthLockRules.ShouldReleaseNameLock(false, true, false, false), "Locks: Name lock not added by Health -> kept");
     }
+    static void MarkerXmlDefaultTests()
+    {
+        var ser = new System.Xml.Serialization.XmlSerializer(typeof(Claw.Emby.IptvMapper.Configuration.PluginConfiguration));
+        var xml = "<PluginConfiguration><SchemaVersion>3</SchemaVersion><Enabled>true</Enabled><Health><DiffTime>03:00</DiffTime><ScanTime>04:00</ScanTime></Health></PluginConfiguration>";
+        var cfg = (Claw.Emby.IptvMapper.Configuration.PluginConfiguration)ser.Deserialize(new StringReader(xml));
+        T.Ok(cfg.Health != null && cfg.Health.AppendOfflineMarker, "Defaults: saved config without AppendOfflineMarker -> marker on");
+        var xmlOff = "<PluginConfiguration><Health><AppendOfflineMarker>false</AppendOfflineMarker></Health></PluginConfiguration>";
+        var cfgOff = (Claw.Emby.IptvMapper.Configuration.PluginConfiguration)ser.Deserialize(new StringReader(xmlOff));
+        T.Ok(cfgOff.Health != null && !cfgOff.Health.AppendOfflineMarker, "Defaults: explicitly saved off stays off");
+    }
     static void MarkerTests()
     {
         var n = NameMarker.Apply("ESPN", " [Offline]", true);
@@ -152,7 +163,7 @@ class Program
         var s = HealthDefaults.Normalize(new HealthSettings { DiffTime = "25:00", ScanTime = "4:5" });
         T.Ok(s.DiffTime == "03:00" && s.ScanTime == "04:00" || s.ScanTime == "4:5" && HealthDefaults.IsTime("4:5"), "Defaults: invalid time reset");
         T.Ok(s.OnlyWhenIdle, "Defaults: only when idle = on");
-        T.Ok(!s.AppendOfflineMarker, "Defaults: name marker off");
+        T.Ok(s.AppendOfflineMarker, "Defaults: name marker on");
         T.Ok(s.Email.SmtpHost == "smtp-relay.gmail.com" && s.Email.SmtpPort == 587 && s.Email.StartTls, "Defaults: SMTP relay 587 STARTTLS");
     }
 

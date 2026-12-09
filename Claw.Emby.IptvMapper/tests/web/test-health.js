@@ -6,7 +6,7 @@ const SHOT = process.env.SHOTDIR || path.join(__dirname, 'shots');
 fs.mkdirSync(SHOT, { recursive: true });
 let fails = 0, passes = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); c ? passes++ : fails++; };
 const health = {
-  Settings: { DiffEnabled: true, DiffTime: '03:00', ScanEnabled: true, ScanTime: '04:00', OnlyWhenIdle: true, AppendOfflineMarker: false, OfflineMarker: ' [Offline]', FfprobeFallback: true,
+  Settings: { DiffEnabled: true, DiffTime: '03:00', ScanEnabled: true, ScanTime: '04:00', OnlyWhenIdle: true, AppendOfflineMarker: true, OfflineMarker: ' [Offline]', FfprobeFallback: true,
     EmailEnabled: true, SendWhenNoChanges: false, SmtpHost: 'smtp-relay.gmail.com', SmtpPort: 587, StartTls: true, SmtpUsername: '', HasSmtpPassword: false,
     EmailFrom: 'emby@example.com', EmailTo: 'alerts@example.com' },
   Tuners: [
@@ -83,7 +83,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(slots.join(',') === '2,1,1', 'slots 2,1,1 (' + slots + ')');
   ok(await p.$eval('.iptvm-h-difftime', e => e.value) === '03:00' && await p.$eval('.iptvm-h-scantime', e => e.value) === '04:00', 'schedule times 03:00 / 04:00');
   ok(await p.$eval('.iptvm-h-idle', e => e.checked), 'only when idle on');
-  ok(!(await p.$eval('.iptvm-h-marker', e => e.checked)), 'name marker default off');
+  ok(await p.$eval('.iptvm-h-marker', e => e.checked), 'name marker default on (checked)');
   ok(await p.$eval('.iptvm-h-smtppass', e => e.type) === 'password', 'SMTP password field masked');
   const resRows = await p.$$eval('.iptvm-h-results-body tr', t => t.length);
   ok(resRows === 7, 'results table 7 rows (' + resRows + ')');

@@ -18,8 +18,8 @@ namespace Claw.Emby.IptvMapper.Health
         /// <summary>Only start/continue network work when no Emby session is playing.</summary>
         public bool OnlyWhenIdle { get; set; } = true;
 
-        /// <summary>Optional: append OfflineMarker to the channel display name while offline (default off).</summary>
-        public bool AppendOfflineMarker { get; set; } = false;
+        /// <summary>Append OfflineMarker to the channel display name while offline (default ON, user decision). A config saved without this element also gets ON.</summary>
+        public bool AppendOfflineMarker { get; set; } = true;
         public string OfflineMarker { get; set; } = " [Offline]";
 
         public bool FfprobeFallback { get; set; } = true;
