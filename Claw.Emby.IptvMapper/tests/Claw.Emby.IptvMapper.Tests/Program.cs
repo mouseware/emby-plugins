@@ -34,6 +34,7 @@ class Program
         RedactTests();
         await ProbeServerTests();
         ResumeTests();
+        SettingsSaveParserTests();
         Console.WriteLine(T.P + " passed, " + T.F + " failed");
         return T.F == 0 ? 0 : 1;
     }
@@ -329,5 +330,39 @@ class Program
             T.Ok(store.LoadScanRun() == null, "Checkpoint: completed run deleted");
         }
         finally { try { System.IO.Directory.Delete(dir, true); } catch { } }
+    }
+
+    static void SettingsSaveParserTests()
+    {
+        var pascal = "{\"DiffEnabled\":true,\"SmtpPort\":587,\"Tuners\":[{\"TunerHostId\":\"80962349\",\"Enabled\":true,\"Slots\":1,\"GapSeconds\":5,\"TimeoutSeconds\":10,\"FailureThreshold\":2}]}";
+        var camel = "{\"diffEnabled\":true,\"smtpPort\":587,\"tuners\":[{\"tunerHostId\":\"80962349\",\"enabled\":true,\"slots\":1,\"gapSeconds\":5,\"timeoutSeconds\":10,\"failureThreshold\":2}]}";
+        var strings = "{\"SmtpPort\":\"587\",\"Tuners\":[{\"TunerHostId\":\"80962349\",\"Enabled\":\"true\",\"Slots\":\"1\",\"GapSeconds\":\"5\"}]}";
+        foreach (var pair in new[] { new { N = "PascalCase", J = pascal }, new { N = "camelCase", J = camel }, new { N = "numbers as strings", J = strings } })
+        {
+            var p = Claw.Emby.IptvMapper.Api.HealthSettingsParser.Parse(pair.J);
+            var t = p.Tuners != null && p.Tuners.Count == 1 ? p.Tuners[0] : null;
+            T.Ok(t != null && t.TunerHostId == "80962349" && t.Slots == 1 && t.Enabled == true, "Settings save parser (" + pair.N + "): tuner slots=1 parsed");
+            T.Ok(p.SmtpPort == 587, "Settings save parser (" + pair.N + "): SmtpPort 587");
+            T.Ok(p.SmtpPassword == null, "Settings save parser (" + pair.N + "): missing password stays null (keep stored)");
+        }
+
+        var each = "{\"Tuners\":[{\"TunerHostId\":\"a\",\"Slots\":1},{\"TunerHostId\":\"b\",\"Slots\":2},{\"TunerHostId\":\"c\",\"Slots\":\"3\"}]}";
+        var pe = Claw.Emby.IptvMapper.Api.HealthSettingsParser.Parse(each);
+        T.Ok(pe.Tuners.Count == 3 && pe.Tuners[0].Slots == 1 && pe.Tuners[1].Slots == 2 && pe.Tuners[2].Slots == 3, "Settings save parser: each tuner's slots parsed (1, 2, 3)");
+        T.Ok(pe.Tuners[0].Enabled == null && pe.Tuners[0].GapSeconds == null, "Settings save parser: absent tuner fields stay null (stored values kept)");
+
+        var dbl = System.Text.Json.JsonSerializer.Serialize(pascal);
+        var pd = Claw.Emby.IptvMapper.Api.HealthSettingsParser.Parse(dbl);
+        T.Ok(pd.Tuners != null && pd.Tuners[0].Slots == 1, "Settings save parser: double-encoded JSON string body");
+
+        var pw = Claw.Emby.IptvMapper.Api.HealthSettingsParser.Parse("{\"SmtpPassword\":\"\"}");
+        T.Ok(pw.SmtpPassword == "", "Settings save parser: explicit empty password is kept as empty (clear)");
+
+        var empty = Claw.Emby.IptvMapper.Api.HealthSettingsParser.Parse("");
+        T.Ok(empty != null && empty.Tuners == null, "Settings save parser: empty body -> no changes");
+
+        var threw = false;
+        try { Claw.Emby.IptvMapper.Api.HealthSettingsParser.Parse("{not json"); } catch { threw = true; }
+        T.Ok(threw, "Settings save parser: malformed JSON throws (reported as Invalid settings)");
     }
 }

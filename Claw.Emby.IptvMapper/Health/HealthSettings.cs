@@ -39,8 +39,8 @@ namespace Claw.Emby.IptvMapper.Health
         public string Username { get; set; } = "";
         /// <summary>Never logged and never returned to the web page.</summary>
         public string Password { get; set; } = "";
-        public string From { get; set; } = "emby@christopherlaw.com";
-        public string To { get; set; } = "c.law@christopherlaw.com";
+        public string From { get; set; } = "";
+        public string To { get; set; } = "";
     }
 
     public class TunerHealthSettings

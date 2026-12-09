@@ -2056,27 +2056,57 @@ define([], function () {
       if (!healthPaneVisible()) return;
       H.poll = setTimeout(pollHealthProgress, 3000);
     }
+    function completionText(lc) {
+      if (!lc || !lc.Message) return "";
+      return lc.Message;
+    }
     function pollHealthProgress() {
       H.poll = null;
       if (!healthPaneVisible()) return;
       return hApi("GET", "IptvMapper/Health/Progress").then(function (d) {
         var p = d && d.Progress;
+        var lc = d && d.LastCompleted;
         renderHealthProgress(p);
         if (d) renderHealthResults(d);
         var active = !!(p && p.Running);
-        if (!active && H.wasRunning) { H.wasRunning = false; loadHealth(); return; }
-        H.wasRunning = active;
-        if (active) scheduleHealthPoll();
+        var finishedNew = !!(H.awaiting && lc && lc.FinishedUtc && lc.FinishedUtc !== H.seenCompletion);
+        if (!active && (H.wasRunning || finishedNew)) {
+          H.wasRunning = false;
+          if (H.awaiting && lc && lc.FinishedUtc) {
+            H.awaiting = false;
+            H.seenCompletion = lc.FinishedUtc;
+            hMsg(completionText(lc), lc.Ok === false);
+          }
+          H.startPolls = 0;
+          loadHealth();
+          return;
+        }
+        if (active) { H.wasRunning = true; H.startPolls = 0; scheduleHealthPoll(); return; }
+        // Job not visible as running yet (it may not have started, or finished before we saw it): keep polling briefly.
+        if (H.awaiting) {
+          H.startPolls = (H.startPolls || 0) + 1;
+          if (H.startPolls <= 20) { H.poll = setTimeout(pollHealthProgress, 1000); }
+          else { H.awaiting = false; }
+        }
       }, function () { scheduleHealthPoll(); });
     }
     function runHealthJob(path, label, startOver) {
       hMsg(label + "...");
       var q = startOver ? (path + "?StartOver=true") : path;
-      return hApi("POST", q).then(function (r) {
-        hMsg((r && r.Message) || (label + " started."), r && r.Ok === false);
-        H.wasRunning = !(r && r.Ok === false);
-        setTimeout(function () { pollHealthProgress(); }, 800);
-      }, function (err) { errorText(err).then(function (m) { hMsg(label + " failed: " + m, true); }); });
+      // Remember the completion we already know, so an older result is not mistaken for this run's result.
+      return hApi("GET", "IptvMapper/Health/Progress").then(function (p0) {
+        H.seenCompletion = p0 && p0.LastCompleted ? p0.LastCompleted.FinishedUtc : null;
+      }, function () { }).then(function () {
+        return hApi("POST", q).then(function (r) {
+          if (r && r.Ok === false) { hMsg(r.Message || (label + " failed."), true); return; }
+          hMsg((r && r.Message) || (label + " started."));
+          H.wasRunning = true;
+          H.awaiting = true;
+          H.startPolls = 0;
+          stopHealthPoll();
+          H.poll = setTimeout(pollHealthProgress, 700);
+        }, function (err) { errorText(err).then(function (m) { hMsg(label + " failed: " + m, true); }); });
+      });
     }
     // ------------------------------------------------------------ tabs + General (master switch, about)
     function isOff() { return !!(S.config && S.config.Enabled === false); }

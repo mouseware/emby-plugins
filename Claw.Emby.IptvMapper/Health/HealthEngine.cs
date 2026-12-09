@@ -261,14 +261,21 @@ namespace Claw.Emby.IptvMapper.Health
                 state.LastDiffSummary = HealthEmail.DiffSubject(run);
                 _store.SaveState(state);
 
+                string emailStatus;
                 var anyChange = run.Tuners.Any(t => t.Added.Count > 0 || t.Removed.Count > 0 || t.FetchFailed);
                 if (s.Email.Enabled && (anyChange || s.Email.SendWhenNoChanges))
                 {
                     var r = await HealthEmail.SendAsync(s.Email, HealthEmail.DiffSubject(run), HealthEmail.BuildDiffBody(run)).ConfigureAwait(false);
                     _logger.Info("IptvMapper.Health: diff email " + (r.Sent ? "sent" : "failed: " + r.Message));
+                    emailStatus = r.Sent ? "sent" : ("failed: " + r.Message);
+                }
+                else
+                {
+                    emailStatus = s.Email.Enabled ? "not sent (no changes)" : "not sent (email disabled)";
                 }
 
                 _logger.Info("IptvMapper.Health: diff done (" + trigger + "): " + HealthEmail.DiffSubject(run));
+                RecordCompletion("diff", trigger, true, "Done: lineup diff - " + HealthEmail.DiffSubject(run).Replace("IPTV lineup: ", "") + "; email " + emailStatus + ".", emailStatus);
                 return run;
             }
             finally
@@ -398,6 +405,14 @@ namespace Claw.Emby.IptvMapper.Health
         }
 
         private HealthState _activeState;
+        private JobCompletion _lastCompleted;
+
+        public JobCompletion LastCompleted { get { lock (_progLock) { return _lastCompleted; } } }
+
+        public void RecordCompletion(string jobType, string trigger, bool ok, string message, string emailStatus)
+        {
+            lock (_progLock) { _lastCompleted = new JobCompletion { JobType = jobType, Trigger = trigger, Ok = ok, Message = message, EmailStatus = emailStatus, FinishedUtc = DateTime.UtcNow.ToString("o") }; }
+        }
         // ---------------------------------------------------------------- health scan
 
         private class ScanTarget
@@ -575,6 +590,7 @@ namespace Claw.Emby.IptvMapper.Health
                 _store.DeleteScanRun();
                 _store.SaveState(state);
                 _logger.Info("IptvMapper.Health: " + state.LastScanSummary);
+                RecordCompletion("scan", trigger, true, "Done: " + state.LastScanSummary + ".", null);
                 return state.LastScanSummary;
             }
             catch (OperationCanceledException)

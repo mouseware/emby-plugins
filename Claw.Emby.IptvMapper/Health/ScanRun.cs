@@ -96,4 +96,15 @@ namespace Claw.Emby.IptvMapper.Health
             return diffEnabled && due && !completedToday && !jobRunning;
         }
     }
+    /// <summary>Outcome of the most recently finished job, so the Health tab can show "Done: ..." without a page reload.</summary>
+    public class JobCompletion
+    {
+        public string JobType { get; set; }
+        public string Trigger { get; set; }
+        public bool Ok { get; set; }
+        public string Message { get; set; }
+        public string FinishedUtc { get; set; }
+        /// <summary>sent | failed: ... | not sent (disabled) | not sent (no changes) | null</summary>
+        public string EmailStatus { get; set; }
+    }
 }

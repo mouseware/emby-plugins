@@ -47,7 +47,7 @@ const mock = 'window.__health = ' + JSON.stringify(health) + ';\nwindow.__posts 
 "    if (req.type === 'POST') window.__posts.push({ path: p, data: req.data });",
 "    if (p === 'IptvMapper/Health/Progress') { window.__progressCalls = (window.__progressCalls || 0) + 1; return Promise.resolve(window.__progress || { Progress: null, Results: window.__health.Results, History: window.__health.History }); }",
 "    if (p === 'IptvMapper/Health' || p === 'IptvMapper/Health/Settings') { if (req.type === 'POST' && req.data) { window.__lastSave = JSON.parse(req.data); } return Promise.resolve(window.__health); }",
-"    if (p === 'IptvMapper/Health/RunDiff') return Promise.resolve({ Ok: true, Message: 'IPTV lineup: 0 added, 0 removed' });",
+"    if (p === 'IptvMapper/Health/RunDiff') return Promise.resolve({ Ok: true, Message: 'Lineup diff started.' });",
 "    if (p === 'IptvMapper/Health/RunScan') return Promise.resolve({ Ok: true, Message: 'Health scan started.' });",
 "    if (p === 'IptvMapper/Health/TestEmail') return Promise.resolve({ Ok: true, Message: 'Sent to alerts@example.com' });",
 "    return Promise.resolve({}); },",
@@ -187,6 +187,23 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(posted.includes('IptvMapper/Health/RunScan'), 'Resume posts RunScan');
   p.on('dialog', d => d.accept());
   await p.click('.iptvm-h-refresh'); await sleep(400);
+
+  // ---------------- 1.5.2 diff completion message
+  await p.click('.iptvm-tab[data-itab=health]'); await sleep(500);
+  await p.evaluate(() => { window.__health.Progress = null; window.__progress = { Progress: null, LastCompleted: null, Results: window.__health.Results, History: window.__health.History }; });
+  await p.click('.iptvm-h-rundiff'); await sleep(400);
+  ok(/started/i.test(await p.$eval('.iptvm-h-msg', e => e.textContent)), 'diff: shows started right after click');
+  await p.evaluate(() => { window.__progress = { Progress: { JobType: 'diff', Running: true, Total: 3, Done: 1, CurrentTunerName: 'Provider B', Tuners: [] }, LastCompleted: null, Results: window.__health.Results, History: window.__health.History }; });
+  await sleep(1500);
+  const pt = await p.$eval('.iptvm-h-progress-text', e => e.textContent);
+  ok(/Lineup diff: checking tuner 2 of 3/.test(pt), 'diff: progress shown while running: ' + pt);
+  await p.evaluate(() => { window.__health.Progress = null; window.__progress = { Progress: null, LastCompleted: { JobType: 'diff', Ok: true, FinishedUtc: '2026-12-09T22:50:00Z', Message: 'Done: lineup diff - 1 added, 0 removed; email sent.', EmailStatus: 'sent' }, Results: window.__health.Results, History: window.__health.History }; });
+  await sleep(4000);
+  const dm = await p.$eval('.iptvm-h-msg', e => e.textContent);
+  ok(dm === 'Done: lineup diff - 1 added, 0 removed; email sent.', 'diff: completion message without reload: ' + dm);
+  ok(await p.$eval('.iptvm-h-progress', e => e.style.display === 'none'), 'diff: progress bar hidden after completion');
+  await p.evaluate(() => window.scrollTo(0, 0));
+  await p.screenshot({ path: path.join(SHOT, 'health-diff-done.png'), fullPage: true });
   ok(errs.length === 0, 'no page errors ' + errs.join(' | '));
   await b.close(); console.log(passes + ' passed, ' + fails + ' failed'); process.exit(fails ? 1 : 0);
 })();
