@@ -38,7 +38,7 @@ Finds silent corruption (bit rot), missing and unreadable files in your Emby lib
   - Activity: past scans and the legacy import.
   - Settings.
 - **Notifications:** "Integrity scan summary" and "Integrity problems found" (at most one per scan).
-- **Legacy import:** on first start, the old `get-all-hashes.ps1` database (`LegacyDbPath`) is imported from a temporary read-only copy. The original is never opened for writing. Files the old script never hashed (paths containing `'`) are marked *never verified*.
+- **Legacy import:** on first start, the old `get-all-hashes.ps1` database (`LegacyDbPath`, blank by default: enter the path in Settings first, or use Import now) is imported from a temporary read-only copy. The original is never opened for writing. Files the old script never hashed (paths containing `'`) are marked *never verified*.
 
 Data is stored in `<Emby data>\claw-mediaintegrity\integrity.db` (SQLite, through Emby's bundled sqlite3).
 
