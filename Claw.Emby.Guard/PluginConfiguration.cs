@@ -16,6 +16,8 @@ namespace Claw.Emby.Guard
         public int UnknownUserFailThreshold { get; set; } = 2;
         public bool BanUnknownUsersInstantly { get; set; } = false;
         public bool WatchApiFailures { get; set; } = true;
+        /// <summary>Don't count a 403 for a signed-in user who lacks a feature permission (Emby logs "User X does not have access to F feature"). Logged as informational.</summary>
+        public bool IgnorePermissionDenials { get; set; } = true;
         public int ApiFailThreshold { get; set; } = 30;
         public int ApiWindowMinutes { get; set; } = 10;
         /// <summary>Ban length per offence in minutes, 0 = permanent. Default 1 h, 1 d, 30 d, permanent.</summary>
@@ -38,6 +40,7 @@ namespace Claw.Emby.Guard
             UnknownUserFailThreshold = UnknownUserFailThreshold,
             BanUnknownUsersInstantly = BanUnknownUsersInstantly,
             WatchApiFailures = WatchApiFailures,
+            IgnorePermissionDenials = IgnorePermissionDenials,
             ApiFailThreshold = ApiFailThreshold,
             ApiWindowMinutes = ApiWindowMinutes,
             EscalationMinutes = (EscalationMinutes ?? new int[0]).ToArray(),

@@ -275,8 +275,43 @@
     }
   };
 
+  // ---- sign-in gate -------------------------------------------------------------------------
+  // Info / Overrides must not be requested before the web client is signed in (access token + current user): a call
+  // made from the login screen or with an expired token is a 401 in the server log, which login-security tools count
+  // as an attack strike. Waiting is local only (no network): a once-a-second check plus every viewshow, no retry loop.
+  function authReady() {
+    try {
+      var c = api();
+      if (!c || typeof c.accessToken !== "function" || typeof c.getCurrentUserId !== "function") return false;
+      return !!(c.accessToken() && c.getCurrentUserId());
+    } catch (e) { return false; }
+  }
+  var authWaiters = [], authTimer = null, authPolls = 0;
+  function authFlush() {
+    if (!authReady()) return false;
+    if (authTimer) { clearInterval(authTimer); authTimer = null; }
+    var q = authWaiters; authWaiters = [];
+    for (var i = 0; i < q.length; i++) { try { q[i].fn(); } catch (e) { /* ignore */ } }
+    return true;
+  }
+  // Runs fn once when signed in. One waiter per key, so repeated menu opens before sign-in queue a single call.
+  function whenAuthed(key, fn) {
+    if (authReady()) { fn(); return; }
+    for (var i = 0; i < authWaiters.length; i++) if (authWaiters[i].key === key) return;
+    authWaiters.push({ key: key, fn: fn });
+    if (authTimer) return;
+    authPolls = 0;
+    authTimer = setInterval(function () {
+      authPolls++;
+      if (authFlush()) return;
+      if (authPolls > 1800) { clearInterval(authTimer); authTimer = null; authWaiters = []; } // give up after 30 minutes
+    }, 1000);
+  }
+  document.addEventListener("viewshow", function () { if (authWaiters.length) authFlush(); }, true);
+
   function loadInfo(force) {
     if (!api() || (!force && Date.now() - state.infoAt < 30000)) return Promise.resolve(state.enabled);
+    if (!authReady()) { whenAuthed("info", function () { loadInfo(true); }); return Promise.resolve(state.enabled); }
     state.infoAt = Date.now();
     return getJSON("Info").then(function (r) {
       state.enabled = !(r && r.Enabled === false);

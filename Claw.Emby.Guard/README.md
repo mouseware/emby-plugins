@@ -1,4 +1,4 @@
-# Claw Guard (Claw.Emby.Guard) 1.2.0.0
+# Claw Guard (Claw.Emby.Guard) 1.2.1.0
 
 Guard bans IP addresses that attack the Emby login or API. It enforces bans **inside Emby**, through Emby's own *Remote IP filter* in blacklist mode (Settings > Network). It adds no firewall rules or helper service, and it never locks Emby user accounts: only addresses are banned.
 
@@ -22,6 +22,7 @@ You can open it from the main menu (**Guard**, shield icon) or from its tile und
 | Instant-ban username | same event; the name is in the list (root, admin, administrator, emby, test, guest, user, sa, support, oracle, postgres, ubnt, pi, ftp, demo, default, jellyfin, plex, ...) | Banned on the first try. **This is skipped when the name is a real Emby user**, so a real user (for example "guest" on this server) can't ban themselves by mistyping their password. |
 | Forbidden sign-in | `embyserver.txt`: `Response 403` on `/Users/AuthenticateByName` (for example, a user who is not allowed remote access) | Counts as a failed sign-in. |
 | API 401 / 403 | `embyserver.txt` tailed every 2 s. Emby logs `... Response 401 to <ip> ... GET <url>` at Info level (it wraps the IP in invisible U+200C/U+200D characters, which Guard strips). | **30 in 10 min** (configurable, can be turned off). Plugins have no global HTTP response hook, so the log is the only source. 401s on the sign-in endpoint are skipped because the auth event already counts them. Only the path is kept; query strings and tokens are never stored. |
+| API 403, signed-in user without permission | Emby logs `Error <Service>-<conn>:<req>: User X does not have access to F feature.` right before the `Response 403` line of the same request. Guard matches the two by request id (same id, 403, not a sign-in path, within 5 s, each denial used once) and the user must exist in Emby. | **Not counted** (option on the Rules tab, default on: *Don't count permission refusals of signed-in users*). Logged as `API 403 skipped` (informational, grey) so it stays visible. Anonymous 401/403s never produce that line, so they still count exactly as before, and so do failed and forbidden sign-ins. |
 | Successful sign-in | `ISessionManager.AuthenticationSucceeded` | Logged. It resets that address's failure counters. |
 | Blocked | a request from an address that is already banned | Logged, and added to the ban's hits. |
 
@@ -41,6 +42,7 @@ The **Import from Emby logs** button (Live log tab) reads every `embyserver*.txt
 - Lines are grouped by request id, so one request becomes one event. Invisible and bidi marks around IPs are stripped.
   - `AUTH-ERROR: <ip> - Invalid username or password entered.` becomes a failed sign-in. The username comes from the `No user named X exists` line just before it.
   - `Response 403` on a sign-in endpoint becomes a forbidden sign-in.
+  - A `Response 403` that follows `User X does not have access to F feature.` for the same request id (X an existing user) is logged as informational and skipped (the import dialog shows how many).
   - Every other `Response 401/403 to <ip>` becomes a failed API call. Token `AUTH-ERROR` lines are covered by their 401 line.
 - **Dedupe:** each item gets a key (time, request id and kind) stored in `claw-guard\imported-keys.txt`. Items that Guard already logged live (same kind and IP within 5 s) are skipped, so the import is safe to run any number of times.
 - **Rules:** bans are created at the original time. One that has already run out ends at its original expiry and goes into the history, where it still counts for escalation. A ban that would still be running is enforced. LAN, loopback and whitelisted addresses are never banned. Historical bans send no notifications.
@@ -98,7 +100,7 @@ All images are in [docs/screenshots/guard/](../docs/screenshots/guard/).
 
 | | |
 |---|---|
-| ![Live log with summary cards and filters](../docs/screenshots/guard/live-log.png)<br/>Live log with summary cards and filters | ![Actions on a log row (ban, whitelist, watch)](../docs/screenshots/guard/row-menu.png)<br/>Actions on a log row (ban, whitelist, watch) |
-| ![Active bans and history](../docs/screenshots/guard/bans.png)<br/>Active bans and history | ![Rules and escalation](../docs/screenshots/guard/rules.png)<br/>Rules and escalation |
+| ![Live log with summary cards and filters, including a skipped API 403](../docs/screenshots/guard/live-log.png)<br/>Live log with summary cards and filters; a skipped API 403 is shown as informational | ![Actions on a log row (ban, whitelist, watch)](../docs/screenshots/guard/row-menu.png)<br/>Actions on a log row (ban, whitelist, watch) |
+| ![Active bans and history](../docs/screenshots/guard/bans.png)<br/>Active bans and history | ![Rules and escalation, with the option to ignore permission refusals of signed-in users](../docs/screenshots/guard/rules.png)<br/>Rules and escalation, with "Don't count permission refusals of signed-in users" |
 | ![Whitelist](../docs/screenshots/guard/whitelist.png)<br/>Whitelist | ![Import from Emby logs](../docs/screenshots/guard/import.png)<br/>Import from Emby logs |
 | ![Settings (MaxMind, retention, filter status)](../docs/screenshots/guard/settings.png)<br/>Settings (MaxMind, retention, filter status) | ![General tab: Enable switch and About](../docs/screenshots/guard/general.png)<br/>General tab: Enable switch and About |

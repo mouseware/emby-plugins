@@ -40,7 +40,7 @@ Requires the .NET 8 SDK. Emby reference DLLs are in `refs\` (copied from Emby Se
 ```powershell
 cd <repo>\Claw.Emby.DefaultChapters
 dotnet build -c Release
-# -> bin\Release\Claw.Emby.DefaultChapters.dll  (version 1.2.0.0)
+# -> bin\Release\Claw.Emby.DefaultChapters.dll  (version 1.2.1.0)
 ```
 
 ## Install (manual)
@@ -83,6 +83,7 @@ The C# harness compiles the plugin's `Core\*.cs` directly, with same-shape stubs
 
 ## Changelog
 
+- **1.2.1.0**: The menu script no longer calls `Overrides` before the web client is signed in (it waits locally for an access token and a current user: no network, no retry loop). Calls made from the login screen or with an expired token were 401s in the server log, which login-security tools such as Guard counted as attack strikes.
 - **1.2.0.0**: **General** tab with an **Enable plugin** switch and an About section (version, injected script `claw-default-chapters.js`, GitHub link). Switched off: the item-menu entries disappear, Generate (single and bulk) is refused with HTTP 409, and library refreshes no longer re-apply interval chapters; stored overrides stay and Revert still works. A banner on the settings page shows the off state.
 
 

@@ -5,7 +5,7 @@
   var id = 0;
   function ev(o) { o.Id = ++id; return o; }
   window.__srv = {
-    cfg: { Enabled: true, SigninFailThreshold: 5, SigninWindowMinutes: 10, UnknownUserFailThreshold: 2, BanUnknownUsersInstantly: false, WatchApiFailures: true, ApiFailThreshold: 30, ApiWindowMinutes: 10,
+    cfg: { Enabled: true, SigninFailThreshold: 5, SigninWindowMinutes: 10, UnknownUserFailThreshold: 2, BanUnknownUsersInstantly: false, WatchApiFailures: true, IgnorePermissionDenials: true, ApiFailThreshold: 30, ApiWindowMinutes: 10,
       EscalationMinutes: [60, 1440, 43200, 0], EscalationResetDays: 30, InstantBanUsernames: ["root", "admin", "administrator", "emby", "test", "guest", "user", "sa"],
       Ipv6Prefix: 64, Whitelist: [], NotifyOnBan: true, MaxMindAccountId: "", MaxMindLicenseKey: "" },
     country: false, yourIp: "198.51.100.68", filterState: "enforcing", calls: [], saved: [],
@@ -18,7 +18,8 @@
       ev({ Time: iso(12), Kind: "signin-failed", Ip: "203.0.113.92", Key: "203.0.113.92", Username: "bob", UserExists: true, Client: "Emby Web 4.10.1", Device: "Chrome Windows", Count: 3, Country: "NL" }),
       ev({ Time: iso(9), Kind: "signin-forbidden", Ip: "198.51.100.5", Key: "198.51.100.5", Username: null, Client: "POST /emby/Users/AuthenticateByName", Count: 2, Country: "VN" }),
       ev({ Time: iso(6), Kind: "signin-failed", Ip: "2001:db8:4:2::99", Key: "2001:db8:4:2::/64", Username: "ghostuser", UserExists: false, Client: "Infuse", Count: 1, Country: "LT" }),
-      ev({ Time: iso(3), Kind: "api-403", Ip: "198.51.100.23", Key: "198.51.100.23", Request: "GET /emby/Plugins", Count: 7, Country: "US", Status: 403 })
+      ev({ Time: iso(3), Kind: "api-403", Ip: "198.51.100.23", Key: "198.51.100.23", Request: "GET /emby/Plugins", Count: 7, Country: "US", Status: 403 }),
+      ev({ Time: iso(2), Kind: "api-skipped", Ip: "203.0.113.77", Key: "203.0.113.77", Username: "dora", UserExists: true, Request: "GET /emby/Plugins/0a1b2c3d-1111-2222-3333-444455556666/Configuration", Status: 403, Count: 0, Country: "US", Note: "skipped: signed-in user without ManageServer permission" })
     ],
     bans: [
       { Key: "203.0.113.34", Ip: "203.0.113.34", Created: iso(64), Expires: new Date(now - 64 * m + 120 * m).toISOString(), Reason: "Instant-ban username", Rule: "instant-username", Step: 0, Usernames: ["root"], Country: "DE", Hits: 4 },
@@ -36,7 +37,7 @@
     var r = parse(u); S.calls.push(method + " " + r.path); var q = r.q;
     switch (method + " " + r.path) {
       case "GET ClawGuard/Status": return { Enabled: S.cfg.Enabled, FilterState: S.cfg.Enabled ? S.filterState : "off", ManualFilterEntries: 1, ActiveBans: active().length,
-        Failed24h: S.events.filter(function (e) { return /signin-(failed|forbidden)/.test(e.Kind); }).length, ApiFailures24h: S.events.filter(function (e) { return /^api/.test(e.Kind); }).length,
+        Failed24h: S.events.filter(function (e) { return /signin-(failed|forbidden)/.test(e.Kind); }).length, ApiFailures24h: S.events.filter(function (e) { return /^api-40/.test(e.Kind); }).length, PermissionSkipped24h: S.events.filter(function (e) { return e.Kind === "api-skipped"; }).length,
         DistinctIps24h: 6, Bans24h: 1, YourIp: S.yourIp, YourIpIsLan: false, RetentionText: "Forever (Emby keeps the activity log forever; no retention setting in this version)", RetentionDays: 0,
         LogFileRetentionDays: 3, CountryEnabled: S.country, GeoStatus: S.country ? "GeoLite2-Country loaded (build 2026-10-09). This product includes GeoLite Data created by MaxMind, available from https://www.maxmind.com" : "No MaxMind key: Country column hidden",
         TailStatus: "following <Emby logs>\\embyserver.txt", LanNote: "", Now: new Date().toISOString(), LastEventId: id };
@@ -74,7 +75,7 @@
     getUrl: function (p, q) { var s = Object.keys(q || {}).map(function (k) { return encodeURIComponent(k) + "=" + encodeURIComponent(q[k]); }).join("&"); return p + (s ? "?" + s : ""); },
     getJSON: function (u) { try { return Promise.resolve(clone(api("GET", u))); } catch (e) { return Promise.reject(e); } },
     ajax: function (o) { try { return Promise.resolve(clone(api(o.type, o.url))); } catch (e) { return Promise.reject(e); } },
-    getPluginConfiguration: function () { return Promise.resolve(clone(S.cfg)); }, getInstalledPlugins: function () { return Promise.resolve([{ Id: "07d4dd00-021a-4dc5-9964-837979319eca", Name: "Claw Guard", Version: "1.2.0.0" }]); },
+    getPluginConfiguration: function () { return Promise.resolve(clone(S.cfg)); }, getInstalledPlugins: function () { return Promise.resolve([{ Id: "07d4dd00-021a-4dc5-9964-837979319eca", Name: "Claw Guard", Version: "1.2.1.0" }]); },
     updatePluginConfiguration: function (pid, c) { S.cfg = clone(c); S.saved.push(clone(c)); return Promise.resolve({}); }
   };
   window.Dashboard = { showLoadingMsg: function () {}, hideLoadingMsg: function () {}, processPluginConfigurationUpdateResult: function () { window.__savedToast = true; } };

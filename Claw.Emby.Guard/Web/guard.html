@@ -83,6 +83,7 @@
             <option value="ok">Successful sign-ins</option>
             <option value="api">API 401/403</option>
             <option value="ban">Bans / unbans / blocked</option>
+          <option value="skip">Skipped (informational)</option>
           </select>
           <select class="cg-range">
             <option value="24">Last 24 h</option>
@@ -145,6 +146,8 @@
             <div class="inputContainer"><label class="inputLabel" for="cgApiW">Within (minutes)</label><input is="emby-input" type="number" id="cgApiW" min="1" max="10080" /></div>
           </div>
           <div class="fieldDescription">Read from embyserver.txt ("Response 401/403 to &lt;ip&gt;"). Apps with an expired session produce a few 401s, so keep this well above the sign-in threshold.</div>
+          <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" id="cgPermSkip" /><span>Don&#39;t count permission refusals of signed-in users</span></label></div>
+          <div class="fieldDescription cg-permskip-note">When Emby&#39;s log shows a real, signed-in user was refused a feature (&ldquo;User X does not have access to ManageServer feature&rdquo;), that 403 is logged as informational (&ldquo;API 403 skipped&rdquo;) and never counts toward a ban. Anonymous 401/403s, failed sign-ins and unknown users still count exactly as before.</div>
 
           <h3 class="cg-h">Ban length (escalation)</h3>
           <table class="cg-steps"><tbody class="cg-steps-body"></tbody></table>

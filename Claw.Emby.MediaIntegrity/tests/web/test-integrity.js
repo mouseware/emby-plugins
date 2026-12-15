@@ -501,7 +501,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // General tab
   await click('.mi-tab[data-tab=general]'); await sleep(500);
   ok(await p.$eval('.mi-s-enabled', e => e.checked), 'General: Enable switch on');
-  ok((await txt('.mi-version')) === '1.0.8.0', 'General: About shows the version');
+  ok((await txt('.mi-version')) === '1.0.9.0', 'General: About shows the version');
   const gAbout = await p.$eval('.mi-general-form', e => e.innerHTML);
   ok(/claw-media-integrity\.js/.test(gAbout) && /github\.com\/mouseware\/emby-plugins/.test(gAbout), 'General: injected script + GitHub link');
   await shot('general');

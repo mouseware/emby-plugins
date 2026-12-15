@@ -15,22 +15,27 @@ const SHOTS = process.env.SHOTS !== '0';
 
   // ---- live log ----
   let r = await rows();
-  ok(r.length === 9, 'live log shows all events (' + r.length + ')');
+  ok(r.length === 10, 'live log shows all events (' + r.length + ')');
+  ok(r[0][2] === '203.0.113.77' && r[0][3] === 'dora' && r[0][4] === 'API 403 skipped' && /Plugins\/.*\/Configuration/.test(r[0][5]) && r[0][6] === '' && r[0][7] === 'skipped', 'skipped permission refusal shown as an informational row (user, request, no fail count, "skipped")');
+  ok(await p.$eval('.cg-live-t tbody tr:first-child td.cg-ic .md-icon', e => e.classList.contains('cg-dim')) && await p.$eval('.cg-live-t tbody tr:first-child .cg-pill', e => /skipped/.test(e.title)), 'skipped row is dimmed, its tooltip says why');
   ok((await head('.cg-live-t')).join('|') === '|Time|IP|Username|Event|Client / request|Fails|Status', 'no Country column without MaxMind key');
-  ok(r[0][2] === '198.51.100.23' && r[0][4] === 'API 403', 'newest first');
-  ok(await p.$eval('.cg-c-failed', e => e.textContent) === '4' && await p.$eval('.cg-c-api', e => e.textContent) === '2', 'summary cards');
+  ok(r[0][2] === '203.0.113.77' && r[1][2] === '198.51.100.23' && r[1][4] === 'API 403', 'newest first');
+  ok(await p.$eval('.cg-c-failed', e => e.textContent) === '4' && await p.$eval('.cg-c-api', e => e.textContent) === '2', 'summary cards (skipped refusals are not counted as failed API calls)');
   ok(await p.$eval('.cg-c-state', e => e.textContent) === 'On', 'enforcement card');
   ok(await p.$eval('.cg-bans-count', e => e.textContent) === '3', 'Bans tab badge');
   const ghost = r.find(x => x[2] === '2001:db8:4:2::99'); ok(ghost && /no such user/.test(ghost[3]), 'nonexistent user tagged');
   const iconW = await p.$$eval('.cg-live-t td.cg-ic .md-icon', a => a.map(i => i.getBoundingClientRect().width));
   ok(iconW.every(w => w > 0 && w < 30), 'icons render as glyphs');
   if (SHOTS) await p.screenshot({ path: (process.env.SHOTDIR || '/workspace') + '/guard-live.png' });
+  if (SHOTS) await p.screenshot({ path: (process.env.SHOTDIR || '/workspace') + '/guard-fix-events.png' });
   // filter
   await p.type('.cg-filter', 'bob'); await sleep(50); r = await rows();
   ok(r.length === 1 && r[0][3].startsWith('bob'), 'text filter');
   await p.$eval('.cg-filter', e => { e.value = ''; e.dispatchEvent(new Event('input')); });
   await p.select('.cg-kind', 'api'); await sleep(50); r = await rows();
   ok(r.length === 2 && r.every(x => /API/.test(x[4])), 'event-type filter');
+  await p.select('.cg-kind', 'skip'); await sleep(50); r = await rows();
+  ok(r.length === 1 && r[0][4] === 'API 403 skipped', 'event-type filter: skipped (informational)');
   await p.select('.cg-kind', ''); await sleep(50);
   // sort
   await p.click('.cg-live-t th[data-sort="ip"]'); await sleep(50); r = await rows();
@@ -127,6 +132,8 @@ const SHOTS = process.env.SHOTS !== '0';
   const steps = () => p.$$eval('.cg-steps-body tr', t => t.map(r => (r.querySelector('.cg-step-u').value === '0' ? 'perm' : r.querySelector('.cg-step-n').value + 'x' + r.querySelector('.cg-step-u').value)));
   ok(JSON.stringify(await steps()) === JSON.stringify(['1x60', '1x1440', '30x1440', 'perm']), 'escalation 1h, 1d, 30d, permanent');
   ok((await p.$eval('#cgInstant', e => e.value)).split('\n').includes('administrator'), 'instant usernames listed');
+  ok(await p.$eval('#cgPermSkip', e => e.checked) === true && /signed-in/.test(await p.$eval('#cgPermSkip', e => e.closest('label').textContent)) && /Anonymous 401\/403s/.test(await p.$eval('.cg-permskip-note', e => e.textContent)), 'permission-refusal exemption: checkbox on by default, explained');
+  if (SHOTS) { await p.setViewport({ width: 1500, height: 1400 }); await p.evaluate(() => document.querySelector('#cgPermSkip').scrollIntoView({ block: 'center' })); await sleep(100); await p.screenshot({ path: (process.env.SHOTDIR || '/workspace') + '/guard-fix-settings.png' }); await p.setViewport({ width: 1500, height: 900 }); }
   if (SHOTS) { await p.setViewport({ width: 1500, height: 1250 }); await p.screenshot({ path: (process.env.SHOTDIR || '/workspace') + '/guard-rules.png' }); await p.setViewport({ width: 1500, height: 900 }); }
   // edit: threshold 3, change step 2 to 12 hours, remove 30d, save
   await p.$eval('#cgSigninN', e => e.value = '3');
@@ -139,6 +146,11 @@ const SHOTS = process.env.SHOTS !== '0';
   ok(cfg.BanUnknownUsersInstantly === false && !(await p.$eval('#cgUnknownInstant', e => e.checked)), "'Ban non-existent usernames instantly' present, default off");
   await p.click('#cgUnknownInstant'); await p.$eval('.cg-rules-form', f => f.requestSubmit()); await sleep(200);
   ok((await p.evaluate(() => __srv.cfg.BanUnknownUsersInstantly)) === true && (await p.evaluate(() => __srv.cfg.UnknownUserFailThreshold)) === 2, 'instant non-existent toggle saved; tries setting unchanged');
+  ok((await p.evaluate(() => __srv.cfg.IgnorePermissionDenials)) === true, 'exemption stays on when saving other rules');
+  await p.click('#cgPermSkip'); await p.$eval('.cg-rules-form', f => f.requestSubmit()); await sleep(200);
+  ok((await p.evaluate(() => __srv.cfg.IgnorePermissionDenials)) === false, 'exemption switched off and saved');
+  await p.click('#cgPermSkip'); await p.$eval('.cg-rules-form', f => f.requestSubmit()); await sleep(200);
+  ok((await p.evaluate(() => __srv.cfg.IgnorePermissionDenials)) === true, 'exemption switched back on and saved');
   // permanent must be last
   await p.click('.cg-step-add'); await sleep(50);
   await p.evaluate(() => { const rows = document.querySelectorAll('.cg-steps-body tr'); rows[rows.length - 1].querySelector('.cg-step-u').value = '1440'; });
@@ -169,7 +181,7 @@ const SHOTS = process.env.SHOTS !== '0';
   // ---- general tab ----
   await p.click('.cg-tab[data-tab="general"]'); await sleep(100);
   ok(await p.$eval('#cgEnabled', e => e.checked && e.offsetParent !== null), 'General tab shows the Enable switch (on)');
-  ok((await p.$eval('.cg-version', e => e.textContent)) === '1.2.0.0', 'About shows the version');
+  ok((await p.$eval('.cg-version', e => e.textContent)) === '1.2.1.0', 'About shows the version');
   ok(/github\.com\/mouseware\/emby-plugins/.test(await p.$eval('.cg-about', e => e.innerHTML)) && /None/.test(await p.$eval('.cg-about', e => e.textContent)), 'About: GitHub link, no injected script');
   if (SHOTS) await p.screenshot({ path: (process.env.SHOTDIR || '/workspace') + '/guard-general.png' });
   await p.click('#cgEnabled'); await p.$eval('.cg-general-form', f => f.requestSubmit()); await sleep(100);

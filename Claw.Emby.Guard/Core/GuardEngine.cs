@@ -42,6 +42,9 @@ namespace Claw.Emby.Guard.Core
         public DateTimeOffset? Time { get; set; }
         /// <summary>Sign-in endpoint (AuthenticateByName etc): 403 there = forbidden sign-in.</summary>
         public bool IsSigninEndpoint { get; set; }
+        /// <summary>Set only when Emby's log showed "User X does not have access to F feature" for this very request.</summary>
+        public string PermissionUser { get; set; }
+        public string PermissionFeature { get; set; }
     }
 
     public class BanResult
@@ -193,6 +196,19 @@ namespace Claw.Emby.Guard.Core
             var key = IpUtil.BanKey(ip, _rules.Ipv6Prefix);
             if (f.IsSigninEndpoint && f.Status == 403)
                 return OnAuth(new AuthAttempt { Ip = ip.ToString(), Forbidden = true, Client = f.Method + " " + f.Path, Time = f.Time });
+            // A signed-in user refused a feature permission is not an attack signal. Only when Emby's own log tied
+            // the 403 to an existing user for this exact request; anonymous 401s/403s and sign-in paths never qualify.
+            if (f.Status == 403 && !string.IsNullOrWhiteSpace(f.PermissionUser) && Rules.IgnorePermissionDenials && SafeExists(f.PermissionUser) == true)
+            {
+                var skip = new GuardEvent
+                {
+                    Time = now, Ip = ip.ToString(), Key = key, Country = SafeCountry(ip), Status = 403, Kind = EventKinds.ApiSkipped,
+                    Request = (f.Method + " " + f.Path).Trim(), Username = f.PermissionUser.Trim(), UserExists = true,
+                    Note = "skipped: signed-in user without " + (string.IsNullOrWhiteSpace(f.PermissionFeature) ? "permission" : f.PermissionFeature + " permission")
+                };
+                lock (_lock) { _store.AddEvent(skip); _store.Save(); }
+                return skip;
+            }
             var ev = new GuardEvent
             {
                 Time = now, Ip = ip.ToString(), Key = key, Country = SafeCountry(ip), Status = f.Status,

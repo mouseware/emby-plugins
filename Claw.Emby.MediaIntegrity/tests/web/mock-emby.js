@@ -349,7 +349,7 @@
         });
         return out;
       }
-      case "GET Info": return { Enabled: S.cfg.Enabled !== false, Version: "1.0.8.0" };
+      case "GET Info": return { Enabled: S.cfg.Enabled !== false, Version: "1.0.9.0" };
       case "GET Files/Types": {
         var tg = groups(q.GroupBy).filter(function (x) { return x.Key === q.Group; })[0];
         var tl = q.Group === "all" ? files.slice() : files.filter(function (f) { return tg && under(f, tg.Paths); });
@@ -384,10 +384,11 @@
   }
   function clone(x) { return JSON.parse(JSON.stringify(x)); }
   window.ApiClient = {
+    accessToken: function () { return "tok-test"; }, getCurrentUserId: function () { return "u1"; }, 
     getUrl: function (p, q) { var s = Object.keys(q || {}).filter(function (k) { return q[k] !== undefined && q[k] !== null; }).map(function (k) { return encodeURIComponent(k) + "=" + encodeURIComponent(q[k]); }).join("&"); return p + (s ? "?" + s : ""); },
     getJSON: function (u) { try { return Promise.resolve(clone(api("GET", u))); } catch (e) { return Promise.reject(e); } },
     ajax: function (o) { try { return Promise.resolve(clone(api(o.type, o.url))); } catch (e) { return Promise.reject(e); } },
-    getPluginConfiguration: function () { return Promise.resolve(clone(S.cfg)); }, getInstalledPlugins: function () { return Promise.resolve([{ Id: "5b0c7f3e-2d4a-4e61-9a8b-6c1f0e7d3a52", Name: "Media Integrity", Version: "1.0.8.0" }]); },
+    getPluginConfiguration: function () { return Promise.resolve(clone(S.cfg)); }, getInstalledPlugins: function () { return Promise.resolve([{ Id: "5b0c7f3e-2d4a-4e61-9a8b-6c1f0e7d3a52", Name: "Media Integrity", Version: "1.0.9.0" }]); },
     updatePluginConfiguration: function (pid, c) { S.cfg = clone(c); S.saved.push(clone(c)); return Promise.resolve({}); }
   };
   window.Dashboard = { showLoadingMsg: function () {}, hideLoadingMsg: function () {}, processPluginConfigurationUpdateResult: function () { window.__savedToast = true; } };

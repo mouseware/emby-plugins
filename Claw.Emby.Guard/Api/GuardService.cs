@@ -80,6 +80,8 @@ namespace Claw.Emby.Guard.Api
         public int ActiveBans { get; set; }
         public int Failed24h { get; set; }
         public int ApiFailures24h { get; set; }
+        /// <summary>Permission refusals for signed-in users that Guard logged but did not count.</summary>
+        public int PermissionSkipped24h { get; set; }
         public int DistinctIps24h { get; set; }
         public int Bans24h { get; set; }
         public string YourIp { get; set; }
@@ -125,7 +127,8 @@ namespace Claw.Emby.Guard.Api
                 ActiveBans = g.Store.ActiveBans(now).Count(),
                 Failed24h = day.Count(e => e.Kind == EventKinds.SigninFailed || e.Kind == EventKinds.Forbidden),
                 ApiFailures24h = day.Count(e => e.Kind == EventKinds.Api401 || e.Kind == EventKinds.Api403),
-                DistinctIps24h = day.Where(e => e.Kind != EventKinds.SigninOk && !string.IsNullOrEmpty(e.Ip)).Select(e => e.Ip).Distinct().Count(),
+                PermissionSkipped24h = day.Count(e => e.Kind == EventKinds.ApiSkipped),
+                DistinctIps24h = day.Where(e => e.Kind != EventKinds.SigninOk && e.Kind != EventKinds.ApiSkipped && !string.IsNullOrEmpty(e.Ip)).Select(e => e.Ip).Distinct().Count(),
                 Bans24h = day.Count(e => e.Kind == EventKinds.Banned),
                 YourIp = Caller,
                 YourIpIsLan = caller != null && g.Engine.IsSafe(caller),

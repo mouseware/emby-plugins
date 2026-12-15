@@ -19,6 +19,7 @@ class Program
     static int Main()
     {
         DiFallback();
+        ClientConfigChecks();
         Console.WriteLine(P + " passed, " + F + " failed");
         return F == 0 ? 0 : 1;
     }
@@ -52,6 +53,37 @@ class Program
             ep.Dispose();
             CustomItemUiServices.ResetForTests();
         }
+    }
+
+    static void ClientConfigChecks()
+    {
+        Ok(typeof(ClientConfigService).GetConstructors().Length == 1, "ClientConfigService has exactly one public constructor (SimpleInjector requirement)");
+        Ok(typeof(GetClientConfig).GetCustomAttributes(typeof(AuthenticatedAttribute), true).Length == 1, "ClientConfig route is [Authenticated]");
+        var asAttr = (AuthenticatedAttribute)typeof(GetClientConfig).GetCustomAttributes(typeof(AuthenticatedAttribute), true)[0];
+        Ok(string.IsNullOrEmpty(asAttr.Roles), "ClientConfig route has no admin role requirement (non-admin users can read it)");
+
+        var names = new System.Collections.Generic.List<string>();
+        foreach (var p in typeof(ClientConfig).GetProperties()) names.Add(p.Name);
+        Ok(!names.Exists(n => n.StartsWith("AllowedUser")), "ClientConfig does not expose the allow-list of users");
+        Ok(!names.Exists(n => n.IndexOf("key", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("token", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("secret", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("password", StringComparison.OrdinalIgnoreCase) >= 0), "ClientConfig has no key/token/secret/password fields");
+
+        var cfg = new PluginConfiguration { ApplyMode = "allowlist", AllowedUserNames = "Alice, bob", AllowedUserIds = "ABC123" };
+        Ok(ClientConfigBuilder.Build(cfg, "alice", "x", false).AllowedForCurrentUser, "allowlist: name match is case-insensitive");
+        Ok(ClientConfigBuilder.Build(cfg, "zed", "abc123", false).AllowedForCurrentUser, "allowlist: id match is case-insensitive");
+        Ok(!ClientConfigBuilder.Build(cfg, "carol", "zzz", true).AllowedForCurrentUser, "allowlist: a listed-nowhere admin is not covered");
+        cfg.ApplyMode = "admins";
+        Ok(ClientConfigBuilder.Build(cfg, "carol", "zzz", true).AllowedForCurrentUser && !ClientConfigBuilder.Build(cfg, "dave", "yyy", false).AllowedForCurrentUser, "admins mode: admin yes, non-admin no");
+        cfg.ApplyMode = "all";
+        Ok(ClientConfigBuilder.Build(cfg, null, null, false).AllowedForCurrentUser, "all mode: everyone, even an unresolved user");
+        cfg.ApplyMode = "admins";
+        Ok(!ClientConfigBuilder.Build(cfg, null, null, false).AllowedForCurrentUser, "admins mode: unresolved user is not covered");
+        var built = ClientConfigBuilder.Build(new PluginConfiguration { ReplaceOwnedTrailers = true, EnableDashboardLayout = true }, "a", "b", false);
+        Ok(built.ReplaceOwnedTrailers && built.EnableDashboardLayout && built.Enabled, "settings pass through");
+        Ok(ClientConfigBuilder.Build(null, "a", "b", false) != null, "null configuration gives defaults, no crash");
+
+        CustomItemUiServices.ResetForTests();
+        var obj = new ClientConfigService().Get(new GetClientConfig()) as ClientConfig;
+        Ok(obj != null, "service answers with defaults when auth/plugin are not resolved (no crash)");
     }
 
     static T Stub<T>() where T : class

@@ -320,7 +320,7 @@ html,body{margin:0;background:#101010;color:#ddd;font-family:"Segoe UI",Roboto,"
   await new Promise(r => setTimeout(r, 150));
   check(await visible('.dc-panel-general'), 'General tab opens');
   check(await page.$eval('#dcEnabled', e => e.checked), 'Enable switch on by default');
-  check((await text('.dc-about-version')) === '1.2.0.0', 'About shows the version');
+  check((await text('.dc-about-version')) === '1.2.1.0', 'About shows the version');
   const about = await page.$eval('.dc-panel-general', e => e.innerHTML);
   check(/claw-default-chapters\.js/.test(about) && /github\.com\/mouseware\/emby-plugins/.test(about), 'About: injected script + GitHub link');
   if (shots) await page.screenshot({ path: (process.env.SHOTDIR || '/workspace') + '/default-chapters-general.png' });

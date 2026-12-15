@@ -375,6 +375,140 @@ static class Program
             Ok(fl.Count == 2 && Path.GetFileName(fl[1]) == "embyserver.txt", "import: rotated logs first, current last");
         }
 
+
+        // ---------- permission refusals of signed-in users (1.2.1) ----------
+        {
+            const string Tok = "PluginService-0HNQNKN7QOOOC:0000015B";
+            string Den(string user, string tok = Tok, string ts = "2026-12-12 22:31:44.496", string lvl = "Error", string feat = "ManageServer") =>
+                ts + " " + lvl + " " + tok + ": User " + user + " does not have access to " + feat + " feature.";
+            string Resp(int code, string tok = Tok, string ts = "2026-12-12 22:31:44.496", string ip = "203.0.113.77", string path = "/emby/Plugins/b7e4c2a1/Configuration") =>
+                ts + " Info " + tok + ": http/2 Response " + code + " to \u200C" + ip + "\u200C. Time: 0ms. GET https://host.example/" + path.TrimStart('/') + "?X-Emby-Client=Emby Web";
+
+            var dn = PermissionDenialTracker.Parse(Den("dora"));
+            Ok(dn != null && dn.User == "dora" && dn.Feature == "ManageServer" && dn.Token == Tok, "denial line parsed: user, feature, request id");
+            Ok(PermissionDenialTracker.Parse(Den("dora", lvl: "Info")) == null, "denial only at Error level");
+            Ok(PermissionDenialTracker.Parse("2026-12-12 22:31:44.496 Info X-1:2: http/2 GET https://h/emby/Items?name=User dora does not have access to ManageServer feature.") == null, "text inside a request URL is not a denial");
+            Ok(PermissionDenialTracker.Parse(Den("dora") + " extra") == null, "extra text after the message is not a denial");
+            Ok(PermissionDenialTracker.Parse(Den("dora", feat: "Manage Server")) == null, "feature must be a single word");
+            Ok(LogLineParser.Parse(Resp(403)).Token == Tok, "response line carries the request id");
+
+            // correlation
+            var t1 = new PermissionDenialTracker();
+            Ok(t1.Observe(Den("dora")) && !t1.Observe(Resp(403)), "Observe: denial remembered, ordinary lines ignored");
+            var m1 = t1.Match(LogLineParser.Parse(Resp(403)));
+            Ok(m1 != null && m1.User == "dora", "403 with the same request id matches its denial");
+            Ok(t1.Match(LogLineParser.Parse(Resp(403))) == null, "a denial is used once");
+            var t2 = new PermissionDenialTracker(); t2.Observe(Den("dora"));
+            Ok(t2.Match(LogLineParser.Parse(Resp(403, tok: "PluginService-0HNQNKN7QOOOC:0000015C"))) == null, "different request id: no match");
+            Ok(t2.Match(LogLineParser.Parse(Resp(403, tok: "SystemService-0HNQNKN7QOOOC:0000015B"))) == null, "different service, same numbers: no match");
+            var t3 = new PermissionDenialTracker(); t3.Observe(Den("dora"));
+            Ok(t3.Match(LogLineParser.Parse(Resp(403, ts: "2026-12-12 22:31:50.000"))) == null, "response more than 5 s later: no match");
+            var t4 = new PermissionDenialTracker(); t4.Observe(Den("dora"));
+            Ok(t4.Match(LogLineParser.Parse(Resp(401))) == null, "a 401 never matches (anonymous callers get 401)");
+            var t5 = new PermissionDenialTracker(); t5.Observe(Den("dora"));
+            Ok(t5.Match(LogLineParser.Parse(Resp(403, path: "/emby/Users/AuthenticateByName"))) == null, "sign-in endpoint 403 never matches");
+
+            // engine
+            ApiFailure Api(int status, string user = null, string ip = "203.0.113.77", DateTimeOffset? at = null) => new ApiFailure
+            { Ip = ip, Status = status, Method = "GET", Path = "/emby/Plugins/x/Configuration", PermissionUser = user, PermissionFeature = user == null ? null : "ManageServer", Time = at };
+            int Strikes(GuardStore st) => st.ReadEvents(new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2100, 1, 1, 0, 0, 0, TimeSpan.Zero), int.MaxValue)
+                .Count(x => x.Kind == EventKinds.Api401 || x.Kind == EventKinds.Api403);
+            int Skipped(GuardStore st) => st.ReadEvents(new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2100, 1, 1, 0, 0, 0, TimeSpan.Zero), int.MaxValue)
+                .Count(x => x.Kind == EventKinds.ApiSkipped);
+
+            Ok(new GuardRules().IgnorePermissionDenials, "option defaults to on");
+
+            var (e1, h1, s1, d1) = New(new GuardRules { ApiFailThreshold = 5, ApiWindowMinutes = 10 }); h1.Users.Add("dora");
+            for (int i = 0; i < 40; i++) e1.OnApiFailure(Api(403, "dora"));
+            var sk = s1.ReadEvents(new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2100, 1, 1, 0, 0, 0, TimeSpan.Zero), int.MaxValue).First(x => x.Kind == EventKinds.ApiSkipped);
+            Ok(Strikes(s1) == 0 && Skipped(s1) == 40 && !s1.Bans.Any(), "40 permission refusals of a real user: logged as skipped, 0 strikes, no ban");
+            Ok(sk.Count == 0 && sk.Username == "dora" && sk.Status == 403 && sk.Request.StartsWith("GET ") && sk.Note.Contains("ManageServer"), "skipped event is informational: user, request, status, note, no count");
+            for (int i = 0; i < 4; i++) e1.OnApiFailure(Api(403));
+            Ok(!s1.Bans.Any(), "4 anonymous 403s after the skipped ones: still no ban (nothing carried over)");
+            e1.OnApiFailure(Api(403));
+            Ok(s1.Bans.Count == 1 && s1.Bans[0].Rule == "api-failures", "the 5th anonymous 403 bans, exactly as before");
+
+            var (e2, h2, s2, d2) = New(new GuardRules { ApiFailThreshold = 5, ApiWindowMinutes = 10 });
+            for (int i = 0; i < 5; i++) e2.OnApiFailure(Api(401));
+            Ok(s2.Bans.Count == 1 && Strikes(s2) == 5, "anonymous 401s count and ban as before");
+
+            var (e3, h3, s3, d3) = New(new GuardRules { ApiFailThreshold = 5, ApiWindowMinutes = 10 }); h3.Users.Add("dora");
+            for (int i = 0; i < 5; i++) e3.OnApiFailure(Api(403, "mallory"));
+            Ok(s3.Bans.Count == 1 && Skipped(s3) == 0, "denial naming a user that does not exist in Emby is NOT skipped (forged-line guard)");
+
+            var (e4, h4, s4, d4) = New(new GuardRules { ApiFailThreshold = 5, ApiWindowMinutes = 10, IgnorePermissionDenials = false }); h4.Users.Add("dora");
+            for (int i = 0; i < 5; i++) e4.OnApiFailure(Api(403, "dora"));
+            Ok(s4.Bans.Count == 1 && Skipped(s4) == 0, "option off: permission refusals count like before");
+
+            var (e5, h5, s5, d5) = New(new GuardRules { ApiFailThreshold = 5, ApiWindowMinutes = 10 }); h5.Users.Add("dora");
+            e5.OnApiFailure(new ApiFailure { Ip = "203.0.113.77", Status = 401, Method = "GET", Path = "/emby/Plugins/x/Configuration", PermissionUser = "dora", PermissionFeature = "ManageServer" });
+            Ok(Strikes(s5) == 1 && Skipped(s5) == 0, "a 401 is never skipped, even if a denial were attached");
+
+            var (e6, h6, s6, d6) = New(new GuardRules { SigninFailThreshold = 5, SigninWindowMinutes = 10 }); h6.Users.Add("dora");
+            e6.OnApiFailure(new ApiFailure { Ip = "203.0.113.77", Status = 403, Method = "POST", Path = "/emby/Users/AuthenticateByName", IsSigninEndpoint = true, PermissionUser = "dora", PermissionFeature = "ManageServer" });
+            var fe = s6.ReadEvents(new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2100, 1, 1, 0, 0, 0, TimeSpan.Zero), int.MaxValue);
+            Ok(fe.Count == 1 && fe[0].Kind == EventKinds.Forbidden, "forbidden sign-in is unchanged (never skipped)");
+            var (e7, h7, s7, d7) = New(new GuardRules { SigninFailThreshold = 3, SigninWindowMinutes = 10 }); h7.Users.Add("dora");
+            Fail(e7, "203.0.113.80", "dora", 3);
+            Ok(s7.Bans.Count == 1 && s7.Bans[0].Rule == "signin-failures", "failed logins still ban at the sign-in threshold (unchanged)");
+
+            // replay: the real 12/12 + 12/14 burst (sanitised: IP, user, host, device id replaced)
+            var fxPath = Path.Combine(AppContext.BaseDirectory, "fixtures", "burst-2026-12-12.sanitized.txt");
+            if (!File.Exists(fxPath)) fxPath = Path.Combine("fixtures", "burst-2026-12-12.sanitized.txt");
+            if (File.Exists(fxPath))
+            {
+                var fx = File.ReadAllLines(fxPath).Where(x => x.Trim().Length > 0).ToArray();
+                var scan = LogImporter.Scan(new[] { ("burst", (IEnumerable<string>)fx) });
+                var remote = scan.Items.Where(x => x.Ip == "203.0.113.77").ToList();
+                Ok(remote.Count == 3 + 6 + 3 && remote.Count(x => x.PermissionUser == "dora") == 9, "replay scan: 12 remote 401/403s, 9 carry a permission denial (6 on 12/12, 3 on 12/14)");
+                // Simulate the three limits: old (5 in 10 min), user's loosened (10 in 1 min), and the fix.
+                int[] counted = new int[3]; int[] skippedN = new int[3]; int[] bans = new int[3];
+                var variants = new[] {
+                    new GuardRules { ApiFailThreshold = 5, ApiWindowMinutes = 10, IgnorePermissionDenials = false },
+                    new GuardRules { ApiFailThreshold = 10, ApiWindowMinutes = 1, IgnorePermissionDenials = false },
+                    new GuardRules { ApiFailThreshold = 5, ApiWindowMinutes = 10, IgnorePermissionDenials = true } };
+                for (int v = 0; v < 3; v++)
+                {
+                    var (ev, hv, sv, dv) = New(variants[v]); hv.Users.Add("dora");
+                    // The 12/12 burst only (the 12/14 lines are a separate page load two days later).
+                    var burst = LogImporter.Scan(new[] { ("b", (IEnumerable<string>)fx.Where(x => x.StartsWith("2026-12-12")).ToArray()) });
+                    GuardImport.Run(ev, burst);
+                    var evs = sv.ReadEvents(new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2100, 1, 1, 0, 0, 0, TimeSpan.Zero), int.MaxValue).Where(x => x.Ip == "203.0.113.77").ToList();
+                    counted[v] = evs.Count(x => x.Kind == EventKinds.Api401 || x.Kind == EventKinds.Api403);
+                    skippedN[v] = evs.Count(x => x.Kind == EventKinds.ApiSkipped);
+                    bans[v] = sv.Bans.Count;
+                }
+                Console.WriteLine("REPLAY 12/12 burst (12 remote requests, one non-admin login): old limits 5/10min, fix off -> strikes " + counted[0] + ", bans " + bans[0] +
+                    " | 10/1min, fix off -> strikes " + counted[1] + ", bans " + bans[1] + " | fix on (5/10min) -> strikes " + counted[2] + ", skipped " + skippedN[2] + ", bans " + bans[2]);
+                Ok(counted[0] == 5 && bans[0] == 1, "replay, old limits (5 in 10 min), fix off: banned on the 5th strike (what banned the user)");
+                Ok(counted[1] == 9 && bans[1] == 0, "replay, loosened limits, fix off: 9 strikes, one short of a ban");
+                Ok(counted[2] == 3 && skippedN[2] == 6 && bans[2] == 0, "replay, fix on: the 6 permission 403s are skipped; only the 3 anonymous pre-login 401s count (they vanish once the plugin scripts wait for sign-in)");
+                // 12/14 page load: three permission 403s from the same user
+                var (ew, hw, sw, dw) = New(new GuardRules { ApiFailThreshold = 5, ApiWindowMinutes = 10 }); hw.Users.Add("dora");
+                var r2 = GuardImport.Run(ew, LogImporter.Scan(new[] { ("c", (IEnumerable<string>)fx.Where(x => x.StartsWith("2026-12-14")).ToArray()) }));
+                Ok(r2.PermissionSkipped == 3 && sw.ReadEvents(new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2100, 1, 1, 0, 0, 0, TimeSpan.Zero), int.MaxValue).Count(x => x.Ip == "203.0.113.77" && (x.Kind == EventKinds.Api401 || x.Kind == EventKinds.Api403)) == 0, "replay 12/14: 3 permission 403s skipped, 0 strikes from the remote address (import result reports the skipped count)");
+                // second import run is idempotent
+                var r3 = GuardImport.Run(ew, LogImporter.Scan(new[] { ("c", (IEnumerable<string>)fx.Where(x => x.StartsWith("2026-12-14")).ToArray()) }));
+                Ok(r3.Imported == 0, "replay: running the import again adds nothing");
+            }
+            else Ok(false, "replay fixture missing: " + fxPath);
+
+            // live-tail style: lines fed one by one through Observe/Parse/Match like GuardEntryPoint does
+            {
+                var (el, hl, sl, dl) = New(new GuardRules { ApiFailThreshold = 5, ApiWindowMinutes = 10 }); hl.Users.Add("dora");
+                var tr = new PermissionDenialTracker();
+                var feed = new List<string> { Den("dora"), Resp(403), Resp(403, tok: "PluginService-0HNQNKN7QOOOC:0000015D", ts: "2026-12-12 22:31:45.000"), Den("dora", tok: "PluginService-0HNQNKN7QOOOC:0000015E", ts: "2026-12-12 22:31:46.000"), Resp(403, tok: "PluginService-0HNQNKN7QOOOC:0000015E", ts: "2026-12-12 22:31:46.000") };
+                foreach (var raw in feed)
+                {
+                    if (tr.Observe(raw)) continue;
+                    var l = LogLineParser.Parse(raw); if (l == null) continue;
+                    var dd = tr.Match(l);
+                    el.OnApiFailure(new ApiFailure { Ip = l.Ip, Status = l.Status, Method = l.Method, Path = l.Path, IsSigninEndpoint = l.IsSigninEndpoint, PermissionUser = dd?.User, PermissionFeature = dd?.Feature });
+                }
+                Ok(Skipped(sl) == 2 && Strikes(sl) == 1, "live tail: two correlated 403s skipped, the uncorrelated 403 still counts");
+            }
+        }
+
         // ---------- MaxMind DB ----------
         {
             var p = args.Length > 0 ? args[0] : "GeoIP2-Country-Test.mmdb";

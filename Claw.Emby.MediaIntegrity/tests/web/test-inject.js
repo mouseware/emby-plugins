@@ -16,7 +16,7 @@ window.Emby={importModule:function(p){
   if(/itemmanager/.test(p)) return Promise.resolve({registerCommandSource:function(s){window.__registered=s;}});
   if(/approuter/.test(p)) return Promise.resolve({show:function(u){shown.push(u);return Promise.resolve();}});
   return Promise.reject(new Error('n/a'));}};
-window.ApiClient={getUrl:function(p){return p;},serverId:function(){return 's1';},getCurrentUser:function(){return Promise.resolve({Policy:{IsAdministrator:true}});},
+window.ApiClient={accessToken:function(){return 'tok-test';},getCurrentUserId:function(){return 'u1';},getUrl:function(p){return p;},serverId:function(){return 's1';},getCurrentUser:function(){return Promise.resolve({Policy:{IsAdministrator:true}});},
   ajax:function(o){calls.push(o.type+' '+o.url);return Promise.resolve({Id:7,Label:'Sintel (2010)',State:'queued',Total:3,Done:0,BytesTotal:5100000000});},
   getJSON:function(u){if(/Info$/.test(u)) return Promise.resolve({Enabled:!window.__miOff,Version:'1.0.6.0'});calls.push('GET '+u);polls++;
     if(window.__mode==='bad') return Promise.resolve({Id:7,Label:'Sintel (2010)',State:polls<2?'running':'done',Total:3,Done:3,Ok:2,Changed:1,Findings:[{FileId:1,Path:'D:\\\\Media\\\\Movies\\\\Sintel (2010)\\\\Sintel (2010).mkv',Result:'changed'}]});

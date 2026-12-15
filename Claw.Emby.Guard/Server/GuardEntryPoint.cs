@@ -36,6 +36,7 @@ namespace Claw.Emby.Guard.Server
         private readonly object _syncLock = new object();
         private Timer _tailTimer, _sweepTimer, _geoTimer;
         private LogTailer _tailer;
+        private readonly PermissionDenialTracker _denials = new PermissionDenialTracker();
         private int _tailBusy;
         private bool _syncing;
 
@@ -175,14 +176,17 @@ namespace Claw.Emby.Guard.Server
             {
                 foreach (var raw in _tailer.Poll())
                 {
+                    if (_denials.Observe(raw)) continue; // "User X does not have access to F feature": remembered for the 403 that follows
                     var l = LogLineParser.Parse(raw);
                     if (l == null) continue;
                     LastTailLine = DateTimeOffset.Now;
+                    var denial = _denials.Match(l);
                     // A failed password is reported by AuthenticationFailed already: don't count it twice.
                     if (l.IsSigninEndpoint && l.Status == 401) continue;
                     Engine.OnApiFailure(new ApiFailure
                     {
                         Ip = l.Ip, Status = l.Status, Method = l.Method, Path = l.Path, IsSigninEndpoint = l.IsSigninEndpoint,
+                        PermissionUser = denial?.User, PermissionFeature = denial?.Feature,
                         Time = l.LocalTime == default ? (DateTimeOffset?)null : new DateTimeOffset(l.LocalTime)
                     });
                 }

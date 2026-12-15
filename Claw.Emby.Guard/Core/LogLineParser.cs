@@ -12,13 +12,15 @@ namespace Claw.Emby.Guard.Core
     public static class LogLineParser
     {
         private static readonly Regex Rx = new Regex(
-            @"^(?<ts>\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?) \w+ (?<svc>[A-Za-z0-9_.]+)-[^\s:]+:[^\s:]+: (?<proto>\S+) Response (?<code>\d{3}) to (?<ip>.+?)\. Time: \S+ (?<method>[A-Z]+) (?<url>\S+)",
+            @"^(?<ts>\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?) \w+ (?<tok>(?<svc>[A-Za-z0-9_.]+)-[^\s:]+:[^\s:]+): (?<proto>\S+) Response (?<code>\d{3}) to (?<ip>.+?)\. Time: \S+ (?<method>[A-Z]+) (?<url>\S+)",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         public class Line
         {
             public DateTime LocalTime { get; set; }
             public string Service { get; set; }
+            /// <summary>Emby's per-request log id ("Service-connection:request"), the same on every line a request writes.</summary>
+            public string Token { get; set; }
             public int Status { get; set; }
             public string Ip { get; set; }
             public string Method { get; set; }
@@ -42,7 +44,7 @@ namespace Claw.Emby.Guard.Core
             var q = path.IndexOf('?'); if (q >= 0) path = path.Substring(0, q);
             return new Line
             {
-                LocalTime = ts, Service = m.Groups["svc"].Value, Status = code, Ip = m.Groups["ip"].Value.Trim(),
+                LocalTime = ts, Service = m.Groups["svc"].Value, Token = m.Groups["tok"].Value, Status = code, Ip = m.Groups["ip"].Value.Trim(),
                 Method = m.Groups["method"].Value, Path = path,
                 IsSigninEndpoint = path.IndexOf("/Users/AuthenticateByName", StringComparison.OrdinalIgnoreCase) >= 0
                     || path.IndexOf("/Authenticate", StringComparison.OrdinalIgnoreCase) >= 0 && path.IndexOf("/Users/", StringComparison.OrdinalIgnoreCase) >= 0

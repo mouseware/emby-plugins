@@ -13,6 +13,8 @@ namespace Claw.Emby.Guard.Core
         public const string Banned = "banned";
         public const string Unbanned = "unbanned";
         public const string Blocked = "blocked"; // request from an already banned address
+        /// <summary>Informational: a 403 for a signed-in user who lacks a feature permission. Never counted toward a ban.</summary>
+        public const string ApiSkipped = "api-skipped";
     }
 
     public class GuardEvent
@@ -74,6 +76,8 @@ namespace Claw.Emby.Guard.Core
         /// <summary>Any failed sign-in with a username that does not exist in Emby bans at once (default off).</summary>
         public bool BanUnknownUsersInstantly { get; set; }
         public bool WatchApiFailures { get; set; } = true;
+        /// <summary>Don't count a 403 when Emby's log shows a signed-in user lacked a feature permission (default on).</summary>
+        public bool IgnorePermissionDenials { get; set; } = true;
         public int ApiFailThreshold { get; set; } = 30;
         public int ApiWindowMinutes { get; set; } = 10;
         /// <summary>Ban length per offence, in minutes. 0 = permanent. Default 1 h, 1 d, 30 d, permanent.</summary>

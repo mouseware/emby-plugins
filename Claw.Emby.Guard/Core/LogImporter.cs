@@ -35,6 +35,9 @@ namespace Claw.Emby.Guard.Core
             public string Method { get; set; }
             public string Path { get; set; }
             public bool IsSigninEndpoint { get; set; }
+            /// <summary>Signed-in user Emby's log tied this 403 to ("does not have access to X feature"), else null.</summary>
+            public string PermissionUser { get; set; }
+            public string PermissionFeature { get; set; }
             /// <summary>Stable id for "already imported" (time to the ms + request id + kind).</summary>
             public string DedupeKey { get; set; }
         }
@@ -77,11 +80,13 @@ namespace Claw.Emby.Guard.Core
                 var byReq = new Dictionary<string, Item>();
                 var order = new List<Item>();
                 string lastNoUser = null; DateTimeOffset lastNoUserTime = default;
+                var denials = new PermissionDenialTracker();
                 foreach (var raw in lines)
                 {
                     res.Lines++;
                     if (raw.IndexOf("AUTH-ERROR", StringComparison.Ordinal) < 0 && raw.IndexOf("No user named", StringComparison.Ordinal) < 0
-                        && raw.IndexOf(" Response 40", StringComparison.Ordinal) < 0) continue;
+                        && raw.IndexOf(" Response 40", StringComparison.Ordinal) < 0 && raw.IndexOf(" does not have access to ", StringComparison.Ordinal) < 0) continue;
+                    if (denials.Observe(raw)) continue;
                     var s = IpUtil.StripInvisible(raw);
                     var h = Head.Match(s);
                     if (!h.Success) continue;
@@ -109,6 +114,7 @@ namespace Claw.Emby.Guard.Core
 
                     var r = LogLineParser.Parse(raw);
                     if (r == null) continue;
+                    var denial = denials.Match(r);
                     var key = rid ?? ("t" + t.UtcTicks);
                     if (byReq.TryGetValue(key, out var existing))
                     {
@@ -119,6 +125,7 @@ namespace Claw.Emby.Guard.Core
                     var item = new Item
                     {
                         Time = t, Ip = r.Ip, Status = r.Status, Method = r.Method, Path = r.Path, IsSigninEndpoint = r.IsSigninEndpoint,
+                        PermissionUser = denial?.User, PermissionFeature = denial?.Feature,
                         Kind = r.IsSigninEndpoint && r.Status == 403 ? ItemKind.Forbidden : ItemKind.Api
                     };
                     byReq[key] = item; order.Add(item);
@@ -141,6 +148,8 @@ namespace Claw.Emby.Guard.Core
         public int SigninFailures { get; set; }
         public int Forbidden { get; set; }
         public int ApiFailures { get; set; }
+        /// <summary>403s for signed-in users lacking a feature permission: logged as informational, not counted.</summary>
+        public int PermissionSkipped { get; set; }
         public int LanOrWhitelisted { get; set; }
         public int NewBans { get; set; }
         public int StillActiveBans { get; set; }
@@ -156,7 +165,7 @@ namespace Claw.Emby.Guard.Core
 
         private static bool SameFamily(LogImporter.Item i, GuardEvent e)
         {
-            if (i.Kind == LogImporter.ItemKind.Api) return e.Kind == EventKinds.Api401 || e.Kind == EventKinds.Api403 || e.Kind == EventKinds.Blocked;
+            if (i.Kind == LogImporter.ItemKind.Api) return e.Kind == EventKinds.Api401 || e.Kind == EventKinds.Api403 || e.Kind == EventKinds.Blocked || e.Kind == EventKinds.ApiSkipped;
             return e.Kind == EventKinds.SigninFailed || e.Kind == EventKinds.Forbidden;
         }
 
@@ -194,8 +203,9 @@ namespace Claw.Emby.Guard.Core
                     GuardEvent ev;
                     if (it.Kind == LogImporter.ItemKind.Api)
                     {
-                        ev = engine.OnApiFailure(new ApiFailure { Ip = ipText, Status = it.Status, Method = it.Method, Path = it.Path, IsSigninEndpoint = it.IsSigninEndpoint, Time = it.Time });
-                        res.ApiFailures++;
+                        ev = engine.OnApiFailure(new ApiFailure { Ip = ipText, Status = it.Status, Method = it.Method, Path = it.Path, IsSigninEndpoint = it.IsSigninEndpoint, Time = it.Time,
+                            PermissionUser = it.PermissionUser, PermissionFeature = it.PermissionFeature });
+                        if (ev != null && ev.Kind == EventKinds.ApiSkipped) res.PermissionSkipped++; else res.ApiFailures++;
                     }
                     else
                     {

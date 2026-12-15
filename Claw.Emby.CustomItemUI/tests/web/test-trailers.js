@@ -37,12 +37,14 @@ h2{font-weight:500;font-size:1.15em;margin:1.2em 1.4em .4em}
 window.__mapCalls=0; window.__mapped=[];
 window.ApiClient={
   serverId:function(){return 'srv';},
+  accessToken:function(){return window.__token===undefined?'tok-1':window.__token;},
+  getCurrentUserId:function(){return window.__token===''?'':'u-alice';},
   getCurrentUser:function(){return this.getJSON('Users/alice').then(function(){return {Name:'alice',Policy:{IsAdministrator:true}};});},
   getPluginConfiguration:function(id){return this.getJSON('Plugins/'+(id||'x')+'/Configuration');},
   getUrl:function(p,q){return p+'?Ids='+(q&&q.Ids||'');},
   getImageUrl:function(itemId,options){return 'img/'+itemId+'/Primary?tag='+((options&&options.tag)||'');},
   getJSON:function(url){
-    if(/Configuration/.test(url)) return Promise.resolve(window.__cfg==null?null:window.__cfg);
+    if(/Configuration|ClawCustomItemUI[/]Config/.test(url)){ window.__cfgCalls=(window.__cfgCalls||0)+1; return Promise.resolve(window.__cfg==null?null:window.__cfg); }
     if(String(url).indexOf("Users")>=0 && String(url).indexOf("Items")<0) return Promise.resolve({Name:"alice",Policy:{IsAdministrator:true}});
     if(/TrailerMap/.test(url)){
       window.__mapCalls++;
@@ -264,6 +266,25 @@ window.__boot=function(){
  const mapsFail=failed.maps;
  await sleep(700);
  ok((await p.evaluate(()=>window.__mapCalls))===mapsFail,'TrailerMap failure: observer does not keep retrying');
+
+ // the server's per-user answer wins: ReplaceOwnedTrailers on, but AllowedForCurrentUser=false -> nothing is swapped
+ await p.reload(); await sleep(200);
+ await p.reload(); await sleep(200);
+ await p.evaluate((owned)=>{
+   window.__cfg={Enabled:true,ReplaceOwnedTrailers:true,ApplyMode:'all',AllowedForCurrentUser:false};
+   window.__owned=owned; window.__mapCalls=0;
+   window.__homeItems=[{Id:'tr-silence',Name:'The Silence of the Lambs',Type:'Trailer',ChannelId:'ch-trailers',ProductionYear:1991}];
+ }, OWNED);
+ const denied=await p.evaluate(()=>window.__boot());
+ ok(denied.every(x=>x.Type==='Trailer'&&!x.ClawReplacedTrailer) && (await p.evaluate(()=>window.__mapCalls))===0,'AllowedForCurrentUser=false: trailers are not swapped, no lookup');
+ await p.evaluate(()=>{ window.__token=''; window.__cfgCalls=0; });
+ await p.reload(); await sleep(200);
+ await p.evaluate((owned)=>{
+   window.__token=''; window.__cfg={Enabled:true,ReplaceOwnedTrailers:true,ApplyMode:'all'}; window.__owned=owned; window.__mapCalls=0; window.__cfgCalls=0;
+   window.__homeItems=[{Id:'tr-silence',Name:'The Silence of the Lambs',Type:'Trailer',ChannelId:'ch-trailers',ProductionYear:1991}];
+ }, OWNED);
+ await p.evaluate(()=>window.__boot()); await sleep(300);
+ ok((await p.evaluate(()=>window.__cfgCalls))===0,'signed out: no settings request at all');
 
  fs.mkdirSync(SHOT,{recursive:true});
  await p.screenshot({path:path.join(SHOT,'trailers-replaced.png')});

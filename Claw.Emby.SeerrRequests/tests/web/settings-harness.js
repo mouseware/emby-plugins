@@ -12,7 +12,7 @@ const FAKE = {
     AllowedUserNames: [],
     AllowedLibraryIds: [],
     UserMaps: [],
-    Version: "1.0.7.0",
+    Version: "1.0.8.0",
     Script: "claw-seerr-requests.js"
   },
   people: {

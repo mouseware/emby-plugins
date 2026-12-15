@@ -137,9 +137,10 @@ define([], function () {
     "api-403": { icon: "lock", cls: "cg-w", label: "API 403" },
     "banned": { icon: "gpp_bad", cls: "cg-f", label: "Banned" },
     "unbanned": { icon: "gpp_good", cls: "cg-ok", label: "Unbanned" },
-    "blocked": { icon: "block", cls: "cg-f", label: "Blocked (banned)" }
+    "blocked": { icon: "block", cls: "cg-f", label: "Blocked (banned)" },
+    "api-skipped": { icon: "info", cls: "cg-dim", label: "API 403 skipped" }
   };
-  var KIND_GROUP = { fail: ["signin-failed", "signin-forbidden"], ok: ["signin-ok"], api: ["api-401", "api-403"], ban: ["banned", "unbanned", "blocked"] };
+  var KIND_GROUP = { fail: ["signin-failed", "signin-forbidden"], ok: ["signin-ok"], api: ["api-401", "api-403"], ban: ["banned", "unbanned", "blocked"], skip: ["api-skipped"] };
 
   function View(view) {
     var S = { events: [], lastId: 0, status: null, bans: null, cfg: null, sort: { key: "time", dir: -1 }, ipOnly: "", tab: "live", timer: null, stimer: null, wl: [] };
@@ -255,6 +256,7 @@ define([], function () {
       if (e.Kind === "banned") return '<span class="cg-pill">banned ' + esc(n) + "</span>";
       if (e.Kind === "unbanned") return '<span class="cg-pill cg-g">' + esc(n || "unbanned") + "</span>";
       if (n === "banned" || n === "blocked") return '<span class="cg-pill">' + n + "</span>";
+      if (e.Kind === "api-skipped") return '<span class="cg-pill cg-n" title="' + esc(n || "signed-in user without permission") + '">skipped</span>';
       return "";
     }
 
@@ -405,7 +407,7 @@ define([], function () {
       var c = S.cfg;
       val("cgSigninN", c.SigninFailThreshold); val("cgSigninW", c.SigninWindowMinutes); val("cgUnknownN", c.UnknownUserFailThreshold); q("#cgUnknownInstant").checked = !!c.BanUnknownUsersInstantly;
       q("#cgInstant").value = (c.InstantBanUsernames || []).join("\n");
-      q("#cgApiOn").checked = c.WatchApiFailures !== false; val("cgApiN", c.ApiFailThreshold); val("cgApiW", c.ApiWindowMinutes);
+      q("#cgApiOn").checked = c.WatchApiFailures !== false; q("#cgPermSkip").checked = c.IgnorePermissionDenials !== false; val("cgApiN", c.ApiFailThreshold); val("cgApiW", c.ApiWindowMinutes);
       q(".cg-steps-body").innerHTML = (c.EscalationMinutes && c.EscalationMinutes.length ? c.EscalationMinutes : [60, 1440, 43200, 0]).map(stepRow).join("");
       numberSteps();
       val("cgReset", c.EscalationResetDays); val("cgV6", c.Ipv6Prefix); q("#cgNotify").checked = c.NotifyOnBan !== false;
@@ -436,7 +438,7 @@ define([], function () {
       saveConfig(function (c) {
         c.SigninFailThreshold = num("cgSigninN", 5, 1, 1000); c.SigninWindowMinutes = num("cgSigninW", 10, 1, 10080);
         c.UnknownUserFailThreshold = num("cgUnknownN", 2, 0, 1000); c.BanUnknownUsersInstantly = q("#cgUnknownInstant").checked; c.InstantBanUsernames = names;
-        c.WatchApiFailures = q("#cgApiOn").checked; c.ApiFailThreshold = num("cgApiN", 30, 1, 100000); c.ApiWindowMinutes = num("cgApiW", 10, 1, 10080);
+        c.WatchApiFailures = q("#cgApiOn").checked; c.IgnorePermissionDenials = q("#cgPermSkip").checked; c.ApiFailThreshold = num("cgApiN", 30, 1, 100000); c.ApiWindowMinutes = num("cgApiW", 10, 1, 10080);
         c.EscalationMinutes = steps; c.EscalationResetDays = num("cgReset", 30, 0, 3650); c.Ipv6Prefix = num("cgV6", 64, 16, 128);
         c.NotifyOnBan = q("#cgNotify").checked;
       });
@@ -502,6 +504,7 @@ define([], function () {
             "<tr><td>Failed sign-ins</td><td>" + r.SigninFailures + "</td></tr>" +
             "<tr><td>Forbidden sign-ins</td><td>" + r.Forbidden + "</td></tr>" +
             "<tr><td>Failed API calls (401/403)</td><td>" + r.ApiFailures + "</td></tr>" +
+            (r.PermissionSkipped ? "<tr><td>Skipped: signed-in users without permission</td><td>" + r.PermissionSkipped + "</td></tr>" : "") +
             "<tr><td>From LAN / whitelisted (never banned)</td><td>" + r.LanOrWhitelisted + "</td></tr>" +
             "<tr><td>Skipped: already in Guard\u2019s log</td><td>" + (r.AlreadyImported + r.AlreadyLogged) + "</td></tr>" +
             "<tr><td>Bans created by the rules</td><td>" + r.NewBans + (r.NewBans ? " (" + r.StillActiveBans + " still active)" : "") + "</td></tr>" +

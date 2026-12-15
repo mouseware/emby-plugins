@@ -48,6 +48,8 @@ Tests:
 
 ## Changes
 
+- **1.0.9.0**
+  - The menu script no longer calls `Info` before the web client is signed in (it waits locally for an access token and a current user: no network, no retry loop). Calls made from the login screen or with an expired token were 401s in the server log, which login-security tools such as Guard counted as attack strikes.
 - **1.0.8.0**
   - Activity entries expand to the files that run checked: path, result (OK / Changed / Missing / Error) and time. Problems-only filter, path search, paging and CSV export. Columns stay resizable.
   - Per-run file lists are stored going forward, with a configurable cap (keep the last N activity entries and/or entries from the last N days; defaults 30 and 180). Check history of each file is not pruned. Runs from before this version show “details not recorded”.

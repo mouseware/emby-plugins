@@ -129,7 +129,8 @@
     DashboardNowPlayingPerRow: 0,
     DashboardActivityTable: true,
     DashboardAlertsTable: true,
-    ReplaceOwnedTrailers: false
+    ReplaceOwnedTrailers: false,
+    AllowedForCurrentUser: null // set by the server (ClawCustomItemUI/Config); null = decide from the list/mode locally
   };
 
   function cfgVal(c, k) {
@@ -157,6 +158,7 @@
 
   function userAllowed(user) {
     var c = cfg || defaults;
+    if (typeof c.AllowedForCurrentUser === "boolean") return c.AllowedForCurrentUser; // the server already answered for this user
     var mode = (c.ApplyMode || "all").toLowerCase();
     if (mode === "all") return true;
     if (!user) return false;
@@ -168,23 +170,99 @@
     return names.indexOf(uname) >= 0 || ids.indexOf(uid) >= 0;
   }
 
-  // One shared config fetch. force=true re-reads it (every item/dashboard show) so saved
-  // settings apply without a page reload. A failed fetch keeps the last good config.
+  // ---- sign-in gate -------------------------------------------------------------------------
+  // The settings route needs a signed-in user. Before that (login screen, expired token) the script must not call the
+  // server at all: every such call is a 401 in the server log, and Emby's own Plugins/{id}/Configuration route is
+  // admin-only, so it answered every non-admin with a 403. Both showed up as attack strikes in login-security tools.
+  function authReady() {
+    try {
+      if (typeof ApiClient === "undefined" || !ApiClient) return false;
+      if (typeof ApiClient.accessToken !== "function" || typeof ApiClient.getCurrentUserId !== "function") return false;
+      return !!(ApiClient.accessToken() && ApiClient.getCurrentUserId());
+    } catch (e) { return false; }
+  }
+  var authWaiters = [], authTimer = null, authPolls = 0;
+  function authFlush() {
+    if (!authReady()) return false;
+    if (authTimer) { clearInterval(authTimer); authTimer = null; }
+    var q = authWaiters; authWaiters = [];
+    for (var i = 0; i < q.length; i++) { try { q[i](); } catch (e) { /* ignore */ } }
+    return true;
+  }
+  // Runs fn once ApiClient has an access token and a current user. Local checks only (no network): once a second,
+  // plus on every viewshow, giving up after 30 minutes.
+  function whenAuthed(fn) {
+    if (authReady()) { fn(); return; }
+    authWaiters.push(fn);
+    if (authTimer) return;
+    authPolls = 0;
+    authTimer = setInterval(function () {
+      authPolls++;
+      if (authFlush()) return;
+      if (authPolls > 1800) { clearInterval(authTimer); authTimer = null; authWaiters = []; }
+    }, 1000);
+  }
+  document.addEventListener("viewshow", function () { if (authWaiters.length) authFlush(); }, true);
+
+  // ---- settings fetch: one request in flight, no retry loop ------------------------------------
+  // After a failure the defaults are used and nothing is requested again for this sign-in (401/403), or for 5 minutes
+  // (network / server errors). A new sign-in (different token) tries again.
+  var CFG_RETRY_MS = 5 * 60 * 1000;
+  var cfgFail = null, cfgInflight = null;
+  function fetchConfigRaw() {
+    if (!authReady()) return Promise.reject({ notReady: true });
+    var tok = ApiClient.accessToken();
+    if (cfgFail && cfgFail.token === tok && (cfgFail.denied || Date.now() - cfgFail.at < CFG_RETRY_MS)) return Promise.reject({ cached: true, status: cfgFail.status });
+    if (cfgInflight) return cfgInflight;
+    cfgInflight = Promise.resolve().then(function () {
+      return ApiClient.getJSON(ApiClient.getUrl("ClawCustomItemUI/Config"));
+    }).then(function (raw) {
+      cfgFail = null; cfgInflight = null; return raw;
+    }, function (e) {
+      var st = e && e.status;
+      cfgFail = { at: Date.now(), token: tok, status: st, denied: st === 401 || st === 403 };
+      cfgInflight = null;
+      throw e;
+    });
+    return cfgInflight;
+  }
+  var cfgAuthHooked = false;
+  function hookConfigAuth() {
+    if (cfgAuthHooked) return;
+    cfgAuthHooked = true;
+    whenAuthed(function () {
+      cfgAuthHooked = false;
+      loadConfig(true).then(function () {
+        try { dashCheck(); } catch (e) { /* ignore */ }
+        try { itemCheck(); } catch (e) { /* ignore */ }
+        try { scanTrailerCards(); } catch (e) { /* ignore */ }
+      });
+    });
+  }
+
+  // One shared config load. force=true re-reads it (every item/dashboard show) so saved settings apply without a page
+  // reload. Not signed in yet: defaults, nothing requested, nothing cached. A failed fetch keeps the last good config
+  // (or the defaults) and is cached, so it is never retried in a burst.
   var cfgPromise = null;
   function loadConfig(force) {
     if (cfgPromise && !force) return cfgPromise;
-    if (typeof ApiClient === "undefined" || !ApiClient.getPluginConfiguration) {
+    if (typeof ApiClient === "undefined" || !ApiClient.getJSON || !ApiClient.getUrl) {
       cfg = cfg || mergeCfg(null);
       return Promise.resolve(cfg);
     }
+    if (!authReady()) {
+      cfg = cfg || mergeCfg(null);
+      hookConfigAuth();
+      return Promise.resolve(cfg);
+    }
     cfgTried = true;
-    var p = ApiClient.getPluginConfiguration(PLUGIN_ID).then(
+    var p = fetchConfigRaw().then(
       function (c) {
-        if (c == null) { cfgPromise = null; cfg = cfg || mergeCfg(null); return cfg; }
+        if (c == null) { cfgPromise = null; cfg = cfg || mergeCfg(null); return cfg; } // empty 200: not an error, look again next time
         cfg = mergeCfg(c);
         return cfg;
       },
-      function () { cfgPromise = null; cfg = cfg || mergeCfg(null); return cfg; }
+      function () { cfg = cfg || mergeCfg(null); return cfg; } // failure: defaults, cached (fetchConfigRaw remembers it)
     );
     cfgPromise = p;
     return p;
@@ -797,10 +875,11 @@
   function dashRefresh(scope) {
     var host = dashHostOf(scope);
     if (!host) return Promise.resolve("nohost");
+    if (typeof ApiClient === "undefined" || !ApiClient.getJSON || !ApiClient.getUrl) { host.__clawDashSeen = true; return Promise.resolve("noapi"); }
+    if (!authReady()) { hookConfigAuth(); return Promise.resolve("noauth"); } // not seen yet: dashCheck tries again after sign-in
     host.__clawDashSeen = true;
-    if (typeof ApiClient === "undefined" || !ApiClient.getPluginConfiguration) return Promise.resolve("noapi");
     var seq = host.__clawDashSeq = (host.__clawDashSeq || 0) + 1; // per host: only the newest fetch applies
-    return ApiClient.getPluginConfiguration(PLUGIN_ID).then(function (raw) {
+    return fetchConfigRaw().then(function (raw) {
       var c = mergeCfg(raw);
       cfg = c; cfgTried = true; cfgPromise = Promise.resolve(c);
       if (seq !== host.__clawDashSeq) return "stale";
