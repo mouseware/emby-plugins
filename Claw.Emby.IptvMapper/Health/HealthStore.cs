@@ -28,6 +28,10 @@ namespace Claw.Emby.IptvMapper.Health
         /// <summary>Health itself added the Name lock (for the optional marker).</summary>
         public bool HealthAddedNameLock { get; set; }
         public long LastTtfbMs { get; set; }
+        /// <summary>1.5.4: one-way hash of the numeric stream id (never the URL). Lets this record follow the channel through a rename.</summary>
+        public string StreamId { get; set; }
+
+        public ChannelHealthRecord Clone() { return (ChannelHealthRecord)MemberwiseClone(); }
     }
 
     public class HealthState

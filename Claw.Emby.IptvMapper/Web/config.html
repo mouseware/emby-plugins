@@ -125,7 +125,9 @@
 .iptvMapperPage .iptvm-tab.iptvm-tab-on{opacity:1;border-bottom-color:#52b54b}
     .iptvMapperPage .iptvm-h-grid{display:grid;grid-template-columns:max-content 1fr;gap:.45em 1em;align-items:center;margin:.3em 0 .6em}
     .iptvMapperPage .iptvm-health h3{margin:1.1em 0 .4em}
-    .iptvMapperPage .iptvm-health .iptvm-wrap{height:auto;max-height:26em;min-height:0}
+    .iptvMapperPage .iptvm-health .iptvm-wrap,.iptvMapperPage .iptvm-g-provwrap{height:auto;max-height:26em;min-height:0}
+  .iptvMapperPage .iptvm-g-provwrap .iptvm-in{max-width:26em}
+  .iptvMapperPage .iptvm-h-count{margin-right:.3em}
     .iptvMapperPage .iptvm-health input[type=time],.iptvMapperPage .iptvm-health input[type=number],.iptvMapperPage .iptvm-health input[type=text],.iptvMapperPage .iptvm-health input[type=password]{color-scheme:dark;background:rgba(255,255,255,.06);border:1px solid rgba(128,128,128,.35);border-radius:.25em;padding:.25em .45em}
     .iptvMapperPage .iptvm-health input[type=time]{width:9em}
     .iptvMapperPage .iptvm-health .iptvm-h-grid>input[type=text],.iptvMapperPage .iptvm-health .iptvm-h-grid>input[type=password]{max-width:28em}
@@ -280,7 +282,7 @@
 
           <h3>Email alerts (lineup changes)</h3>
           <div class="iptvm-h-grid">
-            <label class="iptvm-checkline"><input type="checkbox" class="iptvm-h-emailenabled" /> Send email when channels are added or removed</label><span></span>
+            <label class="iptvm-checkline"><input type="checkbox" class="iptvm-h-emailenabled" /> Send email when channels are new, deleted or changed</label><span></span>
             <label class="iptvm-checkline"><input type="checkbox" class="iptvm-h-emailnochange" /> Also send when nothing changed</label><span></span>
             <label>SMTP server</label><span><input type="text" class="iptvm-h-smtphost iptvm-in" /> port <input type="number" class="iptvm-h-smtpport iptvm-in" min="1" max="65535" style="width:6em" /> <label class="iptvm-checkline" style="display:inline"><input type="checkbox" class="iptvm-h-starttls" /> STARTTLS</label></span>
             <label>Username (optional)</label><input type="text" class="iptvm-h-smtpuser iptvm-in" autocomplete="off" />
@@ -298,11 +300,11 @@
             </table>
           </div>
 
-          <h3>Lineup history (daily adds/removes)</h3>
+          <h3>Lineup history (daily new / deleted / changed)</h3>
           <div class="iptvm-wrap">
             <table class="iptvm-table iptvm-h-history">
-              <thead><tr><th data-col="date">Date</th><th data-col="tuner">Tuner</th><th data-col="counts">Channels</th><th data-col="added">Added</th><th data-col="removed">Removed</th></tr></thead>
-              <tbody class="iptvm-h-history-body"><tr><td colspan="5" class="iptvm-empty">No lineup diff has run yet.</td></tr></tbody>
+              <thead><tr><th data-col="date">Date</th><th data-col="tuner">Tuner</th><th data-col="counts">Channels</th><th data-col="new" title="Did not exist before">New</th><th data-col="deleted" title="Was there, now gone">Deleted</th><th data-col="changed" title="Same channel, name changed (before -> after)">Changed</th></tr></thead>
+              <tbody class="iptvm-h-history-body"><tr><td colspan="6" class="iptvm-empty">No lineup diff has run yet.</td></tr></tbody>
             </table>
           </div>
         </div>
@@ -313,6 +315,15 @@
           <label class="iptvm-checkline"><input type="checkbox" class="iptvm-g-enabled" /> <b>Enable plugin</b></label>
           <div class="iptvm-small iptvm-muted iptvm-gdesc">Off = Save and Import are blocked on this page and the <i>Channel Name Guide</i> provider returns no channels or programs. Changes already saved to Emby stay as they are; overrides, guide mappings and snapshots are kept and can still be exported.</div>
           <button type="submit" class="iptvm-btn iptvm-btn-primary">Save</button> <span class="iptvm-small iptvm-g-msg"></span>
+          <h3>Providers</h3>
+          <div class="iptvm-small iptvm-muted iptvm-gdesc">Give each M3U provider a short name (for example <i>Provider A</i>). It replaces the Emby tuner name in the lineup emails, the Health tab and the channel list. Leave it blank to use the Emby tuner name. Saving applies at once; no restart needed.</div>
+          <div class="iptvm-wrap iptvm-g-provwrap">
+            <table class="iptvm-table iptvm-g-providers">
+              <thead><tr><th class="iptvm-nosort" data-col="emby" title="The tuner's name in Emby">Emby tuner</th><th class="iptvm-nosort" data-col="id">Tuner id</th><th class="iptvm-nosort" data-col="display" title="Blank = use the Emby tuner name">Display name</th><th class="iptvm-nosort" data-col="shown">Shown as</th></tr></thead>
+              <tbody class="iptvm-g-providers-body"><tr><td colspan="4" class="iptvm-empty">Loading...</td></tr></tbody>
+            </table>
+          </div>
+          <button type="button" class="iptvm-btn iptvm-btn-primary iptvm-g-provsave">Save provider names</button> <span class="iptvm-small iptvm-g-provmsg"></span>
           <h3>Backup</h3>
           <div class="iptvm-small iptvm-muted iptvm-gdesc"><b>Export</b> downloads one .zip with <code>mapper.json</code> (every channel override: number, name, group, enabled, guide-source mapping, locked fields, plus the snapshots) and a <code>logos/</code> folder with the uploaded or copied logo images. With <b>Include all logos</b> (default) every channel's current logo is read on the server (Emby's stored image, else the URL or M3U tvg-logo) and stored in <code>logos/</code>; logos that cannot be read keep their link and are listed in the export summary. Without it, logos set from a URL are stored as links only. <b>Import</b> shows a preview first (Merge or Replace, all channels or matching only) and stores a snapshot of the current state before anything is applied.</div>
           <button type="button" class="iptvm-btn iptvm-act-export">Export&#x2026;</button> <label class="iptvm-exp-all-l" title="Read every channel's current logo (Emby's stored image, a URL or the M3U tvg-logo) into logos/ in the zip"><input type="checkbox" class="iptvm-exp-all" checked /> Include all logos</label>

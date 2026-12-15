@@ -40,7 +40,21 @@ namespace Claw.Emby.IptvMapper.Api
         public string SmtpPassword { get; set; }
         public string EmailFrom { get; set; }
         public string EmailTo { get; set; }
-        public List<TunerHealthSettings> Tuners { get; set; }
+        public List<SaveIptvHealthTuner> Tuners { get; set; }
+    }
+
+    /// <summary>One tuner row of the posted settings. Every field is nullable (null = not sent = keep the stored value), so a
+    /// provider-name save that only carries DisplayName cannot reset slots, timings or the Scan switch.</summary>
+    public class SaveIptvHealthTuner
+    {
+        public string TunerHostId { get; set; }
+        public bool? Enabled { get; set; }
+        public int? Slots { get; set; }
+        public int? GapSeconds { get; set; }
+        public int? TimeoutSeconds { get; set; }
+        public int? FailureThreshold { get; set; }
+        /// <summary>Blank = use the Emby tuner name.</summary>
+        public string DisplayName { get; set; }
     }
 
     [Route("/IptvMapper/Health/RunDiff", "POST", Summary = "IPTV Channel Mapper: run the M3U lineup diff now")]
@@ -82,6 +96,9 @@ namespace Claw.Emby.IptvMapper.Api
         public string TunerHostId { get; set; }
         public string Name { get; set; }
         public string SourceHost { get; set; }
+        /// <summary>1.5.4: the tuner's name in Emby, and the user's display name ("" = none). Name is the effective one.</summary>
+        public string EmbyName { get; set; }
+        public string DisplayName { get; set; }
         public bool Enabled { get; set; }
         public int Slots { get; set; }
         public int GapSeconds { get; set; }
@@ -126,6 +143,37 @@ namespace Claw.Emby.IptvMapper.Api
 
     /// <summary>Posted settings. SmtpPassword: null/absent = keep stored password; "" = clear.</summary>
 
+    /// <summary>Applies the providers' display names to what the pages receive (stored data keeps the Emby names).</summary>
+    public static class HealthNaming
+    {
+        public static List<ChannelHealthRecord> Results(HealthState state, HealthSettings s)
+        {
+            return state.Channels.Select(c =>
+            {
+                var r = c.Clone();
+                r.TunerName = ProviderNames.Resolve(s, c.TunerHostId, c.TunerName);
+                r.StreamId = null; // internal link id, not for the page
+                return r;
+            }).OrderBy(c => c.TunerName).ThenBy(c => c.ChannelName).ToList();
+        }
+
+        public static List<DiffRun> History(List<DiffRun> history, HealthSettings s)
+        {
+            return (history ?? new List<DiffRun>()).Select(run => new DiffRun
+            {
+                Id = run.Id,
+                DateUtc = run.DateUtc,
+                Trigger = run.Trigger,
+                Tuners = (run.Tuners ?? new List<TunerDiff>()).Select(t =>
+                {
+                    var c = t.Clone();
+                    c.TunerName = ProviderNames.Resolve(s, t.TunerHostId, t.TunerName);
+                    return c;
+                }).ToList()
+            }).ToList();
+        }
+    }
+
     public class IptvMapperHealthService : IService, IRequiresRequest
     {
         private readonly HealthEngine _engine;
@@ -147,15 +195,16 @@ namespace Claw.Emby.IptvMapper.Api
         public object Get(GetIptvHealthProgress request)
         {
             var state = _engine.Store.LoadState();
+            var live = _engine.Settings;
             return new HealthProgressDto
             {
                 Progress = _engine.GetProgress(),
                 CurrentJob = _engine.CurrentJob,
                 Idle = _engine.IsIdle(),
-                Results = state.Channels.OrderBy(c => c.TunerName).ThenBy(c => c.ChannelName).ToList(),
+                Results = HealthNaming.Results(state, live),
                 LastScanSummary = state.LastScanSummary,
                 LastDiffSummary = state.LastDiffSummary,
-                History = _engine.Store.LoadHistory(),
+                History = HealthNaming.History(_engine.Store.LoadHistory(), live),
                 LastCompleted = _engine.LastCompleted,
             };
         }
@@ -186,8 +235,8 @@ namespace Claw.Emby.IptvMapper.Api
                     EmailFrom = s.Email.From,
                     EmailTo = s.Email.To
                 },
-                Results = state.Channels.OrderBy(c => c.TunerName).ThenBy(c => c.ChannelName).ToList(),
-                History = _engine.Store.LoadHistory(),
+                Results = HealthNaming.Results(state, s),
+                History = HealthNaming.History(_engine.Store.LoadHistory(), s),
                 LastDiffSummary = state.LastDiffSummary,
                 LastScanSummary = state.LastScanSummary,
                 CurrentJob = _engine.CurrentJob,
@@ -203,7 +252,9 @@ namespace Claw.Emby.IptvMapper.Api
                 dto.Tuners.Add(new TunerInfoDto
                 {
                     TunerHostId = t.Id,
-                    Name = t.Name,
+                    Name = ProviderNames.Resolve(s, t.Id, t.Name),
+                    EmbyName = t.Name,
+                    DisplayName = ProviderNames.Clean(HealthDefaults.ForTuner(s, t.Id).DisplayName),
                     SourceHost = host,
                     Enabled = ts.Enabled,
                     Slots = ts.Slots,
@@ -261,48 +312,7 @@ namespace Claw.Emby.IptvMapper.Api
 
             var plugin = Plugin.Instance;
             var cfg = plugin.Configuration;
-            var s = HealthDefaults.Normalize(cfg.Health);
-            if (post.DiffEnabled.HasValue) s.DiffEnabled = post.DiffEnabled.Value;
-            if (post.DiffTime != null) s.DiffTime = post.DiffTime;
-            if (post.ScanEnabled.HasValue) s.ScanEnabled = post.ScanEnabled.Value;
-            if (post.ScanTime != null) s.ScanTime = post.ScanTime;
-            if (post.OnlyWhenIdle.HasValue) s.OnlyWhenIdle = post.OnlyWhenIdle.Value;
-            if (post.AppendOfflineMarker.HasValue) s.AppendOfflineMarker = post.AppendOfflineMarker.Value;
-            if (!string.IsNullOrEmpty(post.OfflineMarker)) s.OfflineMarker = post.OfflineMarker;
-            if (post.FfprobeFallback.HasValue) s.FfprobeFallback = post.FfprobeFallback.Value;
-            if (post.EmailEnabled.HasValue) s.Email.Enabled = post.EmailEnabled.Value;
-            if (post.SendWhenNoChanges.HasValue) s.Email.SendWhenNoChanges = post.SendWhenNoChanges.Value;
-            if (post.SmtpHost != null) s.Email.SmtpHost = post.SmtpHost;
-            if (post.SmtpPort.HasValue) s.Email.SmtpPort = post.SmtpPort.Value;
-            if (post.StartTls.HasValue) s.Email.StartTls = post.StartTls.Value;
-            if (post.SmtpUsername != null) s.Email.Username = post.SmtpUsername;
-            if (post.SmtpPassword != null) s.Email.Password = post.SmtpPassword;
-            if (post.EmailFrom != null) s.Email.From = post.EmailFrom;
-            if (post.EmailTo != null) s.Email.To = post.EmailTo;
-            if (post.Tuners != null)
-            {
-                var merged = new List<TunerHealthSettings>(s.Tuners ?? new TunerHealthSettings[0]);
-                foreach (var t in post.Tuners)
-                {
-                    if (t == null || string.IsNullOrEmpty(t.TunerHostId)) continue;
-                    var cur = merged.FirstOrDefault(x => string.Equals(x.TunerHostId, t.TunerHostId, StringComparison.OrdinalIgnoreCase));
-                    if (cur == null)
-                    {
-                        cur = new TunerHealthSettings { TunerHostId = t.TunerHostId };
-                        merged.Add(cur);
-                    }
-
-                    if (t.Enabled.HasValue) cur.Enabled = t.Enabled.Value;
-                    if (t.Slots.HasValue) cur.Slots = t.Slots.Value;
-                    if (t.GapSeconds.HasValue) cur.GapSeconds = t.GapSeconds.Value;
-                    if (t.TimeoutSeconds.HasValue) cur.TimeoutSeconds = t.TimeoutSeconds.Value;
-                    if (t.FailureThreshold.HasValue) cur.FailureThreshold = t.FailureThreshold.Value;
-                }
-
-                s.Tuners = merged.ToArray();
-            }
-
-            cfg.Health = HealthDefaults.Normalize(s);
+            cfg.Health = HealthSettingsParser.ApplyPost(cfg.Health, post);
             plugin.UpdateConfiguration(cfg);
             return BuildDto();
         }

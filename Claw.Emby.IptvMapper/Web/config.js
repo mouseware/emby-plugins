@@ -1897,6 +1897,11 @@ define([], function () {
         errorText(err).then(function (m) { hMsg("Cannot load Channel Health: " + m, true); });
       });
     }
+    // 1.5.4: provider shown by its display name (set on the General tab); the Emby tuner name in brackets when it differs.
+    function hTunerCell(t) {
+      return hEsc(t.Name || "M3U") + (t.DisplayName && t.EmbyName && t.EmbyName !== t.Name ? ' <span class="iptvm-muted iptvm-small" title="Emby tuner name">(' + hEsc(t.EmbyName) + ")</span>" : "") +
+        ' <span class="iptvm-muted iptvm-small">' + hEsc(String(t.TunerHostId || "").substring(0, 8)) + "</span>";
+    }
     function renderHealth(d) {
       if (!d) return;
       var s = d.Settings || {};
@@ -1922,7 +1927,7 @@ define([], function () {
       var tuners = d.Tuners || [];
       tb.innerHTML = tuners.length ? tuners.map(function (t) {
         var id = hEsc(t.TunerHostId);
-        return '<tr data-tuner="' + id + '"><td>' + hEsc(t.Name || "M3U") + ' <span class="iptvm-muted iptvm-small">' + hEsc(String(t.TunerHostId || "").substring(0, 8)) + '</span></td>' +
+        return '<tr data-tuner="' + id + '"><td>' + hTunerCell(t) + '</td>' +
           '<td>' + hEsc(t.SourceHost || "") + '</td>' +
           '<td><input type="checkbox" class="h-t-enabled"' + (t.Enabled ? " checked" : "") + ' /></td>' +
           '<td><input type="number" class="h-t-slots iptvm-in" min="1" max="4" value="' + (t.Slots || 1) + '" style="width:5em" /></td>' +
@@ -2005,12 +2010,18 @@ define([], function () {
       var rows = [];
       (d.History || []).forEach(function (run) {
         (run.Tuners || []).forEach(function (t) {
-          var added = t.FetchFailed ? "" : (t.Baseline ? "(first snapshot)" : (t.Added || []).map(function (x) { return "+ " + hEsc(x.Name); }).join("<br>"));
-          var removed = t.FetchFailed ? hEsc("fetch failed: " + (t.Error || "")) : (t.Removed || []).map(function (x) { return "- " + hEsc(x.Name); }).join("<br>");
-          rows.push("<tr><td>" + hEsc(hLocal(run.DateUtc)) + "</td><td>" + hEsc(t.TunerName || "M3U") + "</td><td>" + (t.PreviousCount || 0) + " &rarr; " + (t.CurrentCount || 0) + "</td><td>" + added + "</td><td>" + removed + "</td></tr>");
+          // 1.5.4: New (was Added), Deleted (was Removed) and Changed (renamed, before -> after); 1.5.3 runs have no Changed.
+          var skip = !!(t.FetchFailed || t.Baseline);
+          var nw = (t.Added || []), del = (t.Removed || []), chg = (t.Changed || []);
+          var cnt = function (n, items) { return '<b class="iptvm-h-count">' + n + "</b>" + (n ? "<br>" + items : ""); };
+          var cNew = t.FetchFailed ? "" : (t.Baseline ? "(first snapshot)" : cnt(nw.length, nw.map(function (x) { return "+ " + hEsc(x.Name); }).join("<br>")));
+          var cDel = t.FetchFailed ? hEsc("fetch failed: " + (t.Error || "")) : (t.Baseline ? "" : cnt(del.length, del.map(function (x) { return "- " + hEsc(x.Name); }).join("<br>")));
+          var cChg = skip ? "" : cnt(chg.length, chg.map(function (x) { return hEsc(x.OldName) + " &rarr; <b>" + hEsc(x.NewName) + "</b>"; }).join("<br>"));
+          if (!skip && t.Ambiguous) cChg += '<br><span class="iptvm-muted iptvm-small">' + t.Ambiguous + " ambiguous, not paired</span>";
+          rows.push("<tr><td>" + hEsc(hLocal(run.DateUtc)) + "</td><td>" + hEsc(t.TunerName || "M3U") + "</td><td>" + (t.PreviousCount || 0) + " &rarr; " + (t.CurrentCount || 0) + "</td><td>" + cNew + "</td><td>" + cDel + "</td><td>" + cChg + "</td></tr>");
         });
       });
-      hb.innerHTML = rows.length ? rows.join("") : '<tr><td colspan="5" class="iptvm-empty">No lineup diff has run yet.</td></tr>';
+      hb.innerHTML = rows.length ? rows.join("") : '<tr><td colspan="6" class="iptvm-empty">No lineup diff has run yet.</td></tr>';
     }
     function collectHealthSettings() {
       var tuners = [];
@@ -2174,7 +2185,73 @@ define([], function () {
       $(".iptvm-off-banner").style.display = off ? "" : "none";
       Array.prototype.forEach.call(view.querySelectorAll(".iptvm-act-import"), function (b) { b.disabled = off; b.title = off ? "Switched off (General tab)" : "Load an export .zip, preview the changes, then apply"; });
     }
+    // ------------------------------------------------------------ 1.5.4: provider display names (General tab)
+    function pMsg(text, isErr) { var el = $(".iptvm-g-provmsg"); if (el) { el.textContent = text || ""; el.style.color = isErr ? "#ff6b6b" : ""; } }
+    function providerRows() { return Array.prototype.slice.call(view.querySelectorAll(".iptvm-g-providers-body tr[data-ptuner]")); }
+    function renderProviders(d) {
+      var tb = $(".iptvm-g-providers-body");
+      if (!tb) return;
+      var tuners = (d && d.Tuners) || [];
+      tb.innerHTML = tuners.length ? tuners.map(function (t) {
+        var id = hEsc(t.TunerHostId), emby = hEsc(t.EmbyName || t.Name || "M3U");
+        return '<tr data-ptuner="' + id + '"><td>' + emby + '</td><td class="iptvm-muted iptvm-small" title="' + id + '">' + hEsc(String(t.TunerHostId || "").substring(0, 8)) + "</td>" +
+          '<td><input type="text" class="iptvm-in iptvm-g-pname" maxlength="40" placeholder="' + emby + '" value="' + hEsc(t.DisplayName || "") + '" aria-label="Display name for ' + emby + '" /></td>' +
+          '<td class="iptvm-g-pshown">' + hEsc(t.Name || "M3U") + "</td></tr>";
+      }).join("") : '<tr><td colspan="4" class="iptvm-empty">No M3U tuners configured.</td></tr>';
+    }
+    function loadProviders() {
+      return hApi("GET", "IptvMapper/Health").then(function (d) { H.data = d; renderProviders(d); pMsg(""); }, function (err) {
+        errorText(err).then(function (m) { pMsg("Cannot load providers: " + m, true); });
+      });
+    }
+    function onProviderInput() {
+      var seen = {}, dup = false;
+      providerRows().forEach(function (tr) {
+        var inp = tr.querySelector(".iptvm-g-pname");
+        var shown = String(inp.value || "").replace(/\s+/g, " ").trim() || inp.getAttribute("placeholder") || "";
+        tr.querySelector(".iptvm-g-pshown").textContent = shown;
+        var k = shown.toLowerCase();
+        if (seen[k]) dup = true;
+        seen[k] = 1;
+      });
+      pMsg(dup ? "Two providers show the same name." : "");
+    }
+    // Only TunerHostId + DisplayName are posted: every other field is absent, so the server keeps the stored slots, timings and Scan switch.
+    function collectProviderNames() {
+      return { Tuners: providerRows().map(function (tr) { return { TunerHostId: tr.getAttribute("data-ptuner"), DisplayName: tr.querySelector(".iptvm-g-pname").value }; }) };
+    }
+    function saveProviders() {
+      pMsg("Saving...");
+      return hApi("POST", "IptvMapper/Health/Settings", collectProviderNames()).then(function (d) {
+        if (d && d.Ok === false) { pMsg(d.Message || "Save failed.", true); return; }
+        H.data = d; renderProviders(d); applyProviderNames(d);
+        pMsg("Saved. The names apply now: next email, Health tab and channel list.");
+      }, function (err) { errorText(err).then(function (m) { pMsg("Save failed: " + m, true); }); });
+    }
+    // Updates what is already on screen (Health tab, channel list) without a reload or a restart.
+    function applyProviderNames(d) {
+      var tuners = (d && d.Tuners) || [];
+      var map = {};
+      tuners.forEach(function (t) { map[t.TunerHostId] = t.Name || "M3U"; });
+      Array.prototype.forEach.call(view.querySelectorAll(".iptvm-h-tuners-body tr[data-tuner]"), function (tr) {
+        var id = tr.getAttribute("data-tuner");
+        tuners.forEach(function (t) { if (t.TunerHostId === id) tr.cells[0].innerHTML = hTunerCell(t); });
+      });
+      if (d && (d.Results || d.History)) renderHealthResults({ Results: d.Results, History: d.History });
+      if (S.rows && S.rows.length) {
+        S.rows.forEach(function (r) { if (map.hasOwnProperty(r.tunerHostId)) r.tunerName = map[r.tunerHostId]; });
+        var tn = {};
+        S.rows.forEach(function (r) { tn[r.tunerName] = tn[r.tunerName] || {}; tn[r.tunerName][r.tunerHostId] = 1; });
+        S.rows.forEach(function (r) {
+          if (Object.keys(tn[r.tunerName] || {}).length > 1) r.tunerName = r.tunerName + " \u00b7 " + str(r.tunerHostId).substring(0, 4);
+          S.tunerNames[r.tunerHostId] = r.tunerName;
+        });
+        renderFilterOptions();
+        renderAll();
+      }
+    }
     function loadGeneral() {
+      loadProviders();
       $(".iptvm-g-enabled").checked = !isOff();
       if (ApiClient.getInstalledPlugins) ApiClient.getInstalledPlugins().then(function (list) {
         var me = (list || []).filter(function (x) { return str(x.Id).toLowerCase() === PLUGIN_ID; })[0];
@@ -2609,6 +2686,10 @@ define([], function () {
       $(".iptvm-snap-close").addEventListener("click", function () { $(".iptvm-snap-overlay").classList.remove("iptvm-show"); });
       Array.prototype.forEach.call(view.querySelectorAll(".iptvm-tab"), function (b) { b.addEventListener("click", function () { showITab(b.getAttribute("data-itab")); }); });
       $(".iptvm-h-save").addEventListener("click", saveHealth);
+      $(".iptvm-g-provsave").addEventListener("click", saveProviders);
+      $(".iptvm-g-providers-body").addEventListener("input", onProviderInput);
+      $(".iptvm-g-providers-body").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); saveProviders(); } });
+      ClawColResize.attach(view.querySelector(".iptvm-g-providers"), "claw.iptvmapper.cols.providers");
       $(".iptvm-h-rundiff").addEventListener("click", function () { runHealthJob("IptvMapper/Health/RunDiff", "Lineup diff"); });
       $(".iptvm-h-runscan").addEventListener("click", function () { runHealthJob("IptvMapper/Health/RunScan", "Health scan"); });
     $(".iptvm-h-startover").addEventListener("click", function () { if (window.confirm("Discard the unfinished scan and start a new scan of all enabled channels?")) runHealthJob("IptvMapper/Health/RunScan", "Health scan", true); });

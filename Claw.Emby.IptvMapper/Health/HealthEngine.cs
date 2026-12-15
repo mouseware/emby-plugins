@@ -210,6 +210,8 @@ namespace Claw.Emby.IptvMapper.Health
                 var s = Settings;
                 var run = new DiffRun { Id = DateTime.UtcNow.Ticks.ToString(), DateUtc = DateTime.UtcNow.ToString("o"), Trigger = trigger };
                 var diffTuners = GetTuners().Where(x => HealthDefaults.ForTuner(s, x.Id).Enabled).ToList();
+                var relinkSets = new List<KeyValuePair<string, List<Relink>>>();
+                var currentLineups = new List<KeyValuePair<string, List<SnapshotChannel>>>();
                 lock (_progLock) { _prog.Total = diffTuners.Count; }
                 foreach (var t in diffTuners)
                 {
@@ -218,6 +220,7 @@ namespace Claw.Emby.IptvMapper.Health
                         if (_prog != null)
                         {
                             _prog.CurrentTunerName = t.Name;
+                            _prog.CurrentTunerHostId = t.Id;
                             var tp = _prog.Tuners.FirstOrDefault(x => x.TunerHostId == t.Id);
                             if (tp == null) { tp = new TunerProgress { TunerHostId = t.Id, TunerName = t.Name, Total = 1 }; _prog.Tuners.Add(tp); }
                         }
@@ -244,8 +247,11 @@ namespace Claw.Emby.IptvMapper.Health
 
                     var current = LineupDiff.ToSnapshotChannels(t.Id, channels);
                     var previous = _store.LoadSnapshot(t.Id);
-                    td = LineupDiff.Compare(t.Id, t.Name, previous, current);
+                    List<Relink> relinks;
+                    td = LineupDiff.Compare(t.Id, t.Name, previous, current, s.OfflineMarker, out relinks);
                     run.Tuners.Add(td);
+                    relinkSets.Add(new KeyValuePair<string, List<Relink>>(t.Id, relinks));
+                    currentLineups.Add(new KeyValuePair<string, List<SnapshotChannel>>(t.Id, current));
                     _store.SaveSnapshot(new TunerSnapshot { TunerHostId = t.Id, TunerName = t.Name, SavedUtc = DateTime.UtcNow.ToString("o"), Channels = current });
 
                     }
@@ -258,14 +264,20 @@ namespace Claw.Emby.IptvMapper.Health
 
                 _store.AddHistory(run);
                 var state = _store.LoadState();
+                // 1.5.4: a renamed channel keeps its Health record (failure history, Offline status, tag and name-marker ownership).
+                var followed = 0;
+                foreach (var rs in relinkSets) followed += HealthLinking.Migrate(state, rs.Key, rs.Value);
+                foreach (var cl in currentLineups) HealthLinking.BackfillStreamIds(state, cl.Key, cl.Value);
+                if (followed > 0) _logger.Info("IptvMapper.Health: " + followed + " health record(s) followed renamed channels.");
                 state.LastDiffSummary = HealthEmail.DiffSubject(run);
                 _store.SaveState(state);
 
                 string emailStatus;
-                var anyChange = run.Tuners.Any(t => t.Added.Count > 0 || t.Removed.Count > 0 || t.FetchFailed);
+                var anyChange = HealthEmail.HasChanges(run);
                 if (s.Email.Enabled && (anyChange || s.Email.SendWhenNoChanges))
                 {
-                    var r = await HealthEmail.SendAsync(s.Email, HealthEmail.DiffSubject(run), HealthEmail.BuildDiffBody(run)).ConfigureAwait(false);
+                    var live = Settings; // display names are read at send time, so a rename in the settings applies at once
+                    var r = await HealthEmail.SendAsync(s.Email, HealthEmail.DiffSubject(run), HealthEmail.BuildDiffBody(run, live), HealthEmail.BuildDiffHtml(run, live)).ConfigureAwait(false);
                     _logger.Info("IptvMapper.Health: diff email " + (r.Sent ? "sent" : "failed: " + r.Message));
                     emailStatus = r.Sent ? "sent" : ("failed: " + r.Message);
                 }
@@ -299,6 +311,21 @@ namespace Claw.Emby.IptvMapper.Health
         /// <summary>Live progress snapshot for the Health tab and the scheduled-task bar.</summary>
         public HealthProgress GetProgress()
         {
+            var p = GetProgressRaw();
+            ResolveProgressNames(p, Settings);
+            return p;
+        }
+
+        /// <summary>Replaces the Emby tuner names in a progress snapshot with the providers' display names.</summary>
+        public static void ResolveProgressNames(HealthProgress p, HealthSettings s)
+        {
+            if (p == null) return;
+            foreach (var t in p.Tuners) t.TunerName = ProviderNames.Resolve(s, t.TunerHostId, t.TunerName);
+            if (!string.IsNullOrEmpty(p.CurrentTunerHostId)) p.CurrentTunerName = ProviderNames.Resolve(s, p.CurrentTunerHostId, p.CurrentTunerName);
+        }
+
+        private HealthProgress GetProgressRaw()
+        {
             lock (_progLock)
             {
                 if (_prog != null && _prog.Running)
@@ -318,7 +345,7 @@ namespace Claw.Emby.IptvMapper.Health
             var c = new HealthProgress
             {
                 JobType = p.JobType, Trigger = p.Trigger, RunId = p.RunId, StartedUtc = p.StartedUtc, Total = p.Total, Done = p.Done,
-                CurrentTunerName = p.CurrentTunerName, PausedForPlayback = p.PausedForPlayback, PausedSinceUtc = p.PausedSinceUtc,
+                CurrentTunerName = p.CurrentTunerName, CurrentTunerHostId = p.CurrentTunerHostId, PausedForPlayback = p.PausedForPlayback, PausedSinceUtc = p.PausedSinceUtc,
                 Online = p.Online, Offline = p.Offline, Running = p.Running, Resumable = p.Resumable, Remaining = p.Remaining
             };
             foreach (var t in p.Tuners) c.Tuners.Add(new TunerProgress { TunerHostId = t.TunerHostId, TunerName = t.TunerName, Done = t.Done, Total = t.Total, Online = t.Online, Offline = t.Offline });
@@ -420,6 +447,8 @@ namespace Claw.Emby.IptvMapper.Health
             public string Key;
             public string Name;
             public string Url;
+            public string StreamId;
+            public ISet<string> CurrentKeys;
         }
 
         private class TunerScanPlan
@@ -498,6 +527,7 @@ namespace Claw.Emby.IptvMapper.Health
                     }
 
                     var keys = ChannelKeys.UniqueKeys(t.Id, channels);
+                    var currentKeys = new HashSet<string>(keys, StringComparer.Ordinal);
                     var disabledKeys = DisabledKeysForTuner(t.Id, disabled);
                     var seenKeys = new HashSet<string>(StringComparer.Ordinal);
                     for (var i = 0; i < channels.Count; i++)
@@ -505,7 +535,7 @@ namespace Claw.Emby.IptvMapper.Health
                         var c = channels[i];
                         if (!seenKeys.Add(keys[i])) continue; // duplicate entries collapse into one channel
                         if (disabledKeys.Contains(keys[i])) continue; // disabled in Emby channel management: skipped
-                        plan.Targets.Add(new ScanTarget { Key = keys[i], Name = c.Name, Url = c.StreamUrl });
+                        plan.Targets.Add(new ScanTarget { Key = keys[i], Name = c.Name, Url = c.StreamUrl, StreamId = StreamIds.FromUrl(c.StreamUrl), CurrentKeys = currentKeys });
                     }
 
                     plans.Add(plan);
@@ -693,7 +723,7 @@ namespace Claw.Emby.IptvMapper.Health
                         target = queue.Dequeue();
                     }
 
-                    lock (_progLock) { if (_prog != null) _prog.CurrentTunerName = t.Name; }
+                    lock (_progLock) { if (_prog != null) { _prog.CurrentTunerName = t.Name; _prog.CurrentTunerHostId = t.Id; } }
 
                     // pause while playback is active
                     await WaitForIdleAsync(s, ct, progress, "health scan").ConfigureAwait(false);
@@ -765,12 +795,20 @@ namespace Claw.Emby.IptvMapper.Health
             ChannelHealthRecord rec;
             lock (state)
             {
-                rec = state.Channels.FirstOrDefault(c => c.Key == target.Key);
+                // 1.5.4: a renamed channel (new key, same stream id) keeps its record instead of starting a fresh one.
+                rec = HealthLinking.FindRecordForTarget(state.Channels, t.Id, target.Key, target.StreamId, target.CurrentKeys);
                 if (rec == null)
                 {
                     rec = new ChannelHealthRecord { Key = target.Key };
                     state.Channels.Add(rec);
                 }
+                else if (rec.Key != target.Key)
+                {
+                    _logger.Info("IptvMapper.Health: health record followed a renamed channel (same stream id).");
+                    rec.Key = target.Key;
+                }
+
+                if (!string.IsNullOrEmpty(target.StreamId)) rec.StreamId = target.StreamId;
 
                 rec.TunerHostId = t.Id;
                 rec.TunerName = t.Name;

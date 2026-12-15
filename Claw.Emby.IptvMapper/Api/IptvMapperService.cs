@@ -195,9 +195,11 @@ namespace Claw.Emby.IptvMapper.Api
                 {
                     Id = tuner.Id,
                     Type = tuner.Type,
-                    Name = string.IsNullOrWhiteSpace(tuner.FriendlyName)
-                        ? (string.Equals(tuner.Type, "m3u", StringComparison.OrdinalIgnoreCase) ? "M3U" : tuner.Type)
-                        : tuner.FriendlyName
+                    // 1.5.4: the provider's display name from the plugin settings wins over the Emby tuner name.
+                    Name = Claw.Emby.IptvMapper.Health.ProviderNames.Resolve(Plugin.Instance?.Configuration?.Health, tuner.Id,
+                        string.IsNullOrWhiteSpace(tuner.FriendlyName)
+                            ? (string.Equals(tuner.Type, "m3u", StringComparison.OrdinalIgnoreCase) ? "M3U" : tuner.Type)
+                            : tuner.FriendlyName)
                 };
                 result.Tuners.Add(tunerInfo);
 

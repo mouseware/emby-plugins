@@ -45,6 +45,8 @@ namespace Claw.Emby.IptvMapper.Health
         public int Total { get; set; }
         public int Done { get; set; }
         public string CurrentTunerName { get; set; }
+        /// <summary>1.5.4: lets the server show the provider's current display name.</summary>
+        public string CurrentTunerHostId { get; set; }
         public bool PausedForPlayback { get; set; }
         public string PausedSinceUtc { get; set; }
         public int Online { get; set; }

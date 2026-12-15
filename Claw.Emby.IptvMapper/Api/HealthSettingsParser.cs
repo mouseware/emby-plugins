@@ -37,6 +37,8 @@ namespace Claw.Emby.IptvMapper.Api
             public int? GapSeconds { get; set; }
             public int? TimeoutSeconds { get; set; }
             public int? FailureThreshold { get; set; }
+            /// <summary>1.5.4: null = not sent (keep stored); "" = cleared (use the Emby tuner name).</summary>
+            public string DisplayName { get; set; }
         }
     }
 
@@ -104,7 +106,8 @@ namespace Claw.Emby.IptvMapper.Api
                         Slots = Int(t, "Slots"),
                         GapSeconds = Int(t, "GapSeconds"),
                         TimeoutSeconds = Int(t, "TimeoutSeconds"),
-                        FailureThreshold = Int(t, "FailureThreshold")
+                        FailureThreshold = Int(t, "FailureThreshold"),
+                        DisplayName = Str(t, "DisplayName")
                     });
                 }
             }
@@ -148,12 +151,67 @@ namespace Claw.Emby.IptvMapper.Api
                         Slots = t.Slots,
                         GapSeconds = t.GapSeconds,
                         TimeoutSeconds = t.TimeoutSeconds,
-                        FailureThreshold = t.FailureThreshold
+                        FailureThreshold = t.FailureThreshold,
+                        DisplayName = t.DisplayName
                     });
                 }
             }
 
             return post;
+        }
+
+        /// <summary>
+        /// Merges a posted body into the stored settings: a null field keeps the stored value. Used by the save endpoint
+        /// (raw body or bound request DTO) and by the tests.
+        /// </summary>
+        public static HealthSettings ApplyPost(HealthSettings stored, HealthSettingsPost post)
+        {
+            var s = HealthDefaults.Normalize(stored);
+            if (post == null) return s;
+            if (post.DiffEnabled.HasValue) s.DiffEnabled = post.DiffEnabled.Value;
+            if (post.DiffTime != null) s.DiffTime = post.DiffTime;
+            if (post.ScanEnabled.HasValue) s.ScanEnabled = post.ScanEnabled.Value;
+            if (post.ScanTime != null) s.ScanTime = post.ScanTime;
+            if (post.OnlyWhenIdle.HasValue) s.OnlyWhenIdle = post.OnlyWhenIdle.Value;
+            if (post.AppendOfflineMarker.HasValue) s.AppendOfflineMarker = post.AppendOfflineMarker.Value;
+            if (!string.IsNullOrEmpty(post.OfflineMarker)) s.OfflineMarker = post.OfflineMarker;
+            if (post.FfprobeFallback.HasValue) s.FfprobeFallback = post.FfprobeFallback.Value;
+            if (post.EmailEnabled.HasValue) s.Email.Enabled = post.EmailEnabled.Value;
+            if (post.SendWhenNoChanges.HasValue) s.Email.SendWhenNoChanges = post.SendWhenNoChanges.Value;
+            if (post.SmtpHost != null) s.Email.SmtpHost = post.SmtpHost;
+            if (post.SmtpPort.HasValue) s.Email.SmtpPort = post.SmtpPort.Value;
+            if (post.StartTls.HasValue) s.Email.StartTls = post.StartTls.Value;
+            if (post.SmtpUsername != null) s.Email.Username = post.SmtpUsername;
+            if (post.SmtpPassword != null) s.Email.Password = post.SmtpPassword;
+            if (post.EmailFrom != null) s.Email.From = post.EmailFrom;
+            if (post.EmailTo != null) s.Email.To = post.EmailTo;
+            if (post.Tuners != null)
+            {
+                var merged = new List<TunerHealthSettings>(s.Tuners ?? new TunerHealthSettings[0]);
+                foreach (var t in post.Tuners)
+                {
+                    if (t == null || string.IsNullOrEmpty(t.TunerHostId)) continue;
+                    var cur = merged.Find(x => string.Equals(x.TunerHostId, t.TunerHostId, StringComparison.OrdinalIgnoreCase));
+                    if (cur == null)
+                    {
+                        // A tuner with no stored settings starts from its defaults (e.g. the 2-slot provider), not from blanks.
+                        var d = HealthDefaults.ForTuner(s, t.TunerHostId);
+                        cur = new TunerHealthSettings { TunerHostId = t.TunerHostId, Enabled = d.Enabled, Slots = d.Slots, GapSeconds = d.GapSeconds, TimeoutSeconds = d.TimeoutSeconds, FailureThreshold = d.FailureThreshold };
+                        merged.Add(cur);
+                    }
+
+                    if (t.Enabled.HasValue) cur.Enabled = t.Enabled.Value;
+                    if (t.Slots.HasValue) cur.Slots = t.Slots.Value;
+                    if (t.GapSeconds.HasValue) cur.GapSeconds = t.GapSeconds.Value;
+                    if (t.TimeoutSeconds.HasValue) cur.TimeoutSeconds = t.TimeoutSeconds.Value;
+                    if (t.FailureThreshold.HasValue) cur.FailureThreshold = t.FailureThreshold.Value;
+                    if (t.DisplayName != null) cur.DisplayName = ProviderNames.Clean(t.DisplayName);
+                }
+
+                s.Tuners = merged.ToArray();
+            }
+
+            return HealthDefaults.Normalize(s);
         }
 
         /// <summary>Short description of which fields were sent (field names only, so no email addresses or passwords in the log).</summary>

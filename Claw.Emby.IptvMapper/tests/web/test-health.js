@@ -10,9 +10,9 @@ const health = {
     EmailEnabled: true, SendWhenNoChanges: false, SmtpHost: 'smtp-relay.gmail.com', SmtpPort: 587, StartTls: true, SmtpUsername: '', HasSmtpPassword: false,
     EmailFrom: 'emby@example.com', EmailTo: 'alerts@example.com' },
   Tuners: [
-    { TunerHostId: 'aaaa1111aaaa1111aaaa1111aaaa1111', Name: 'Provider A', SourceHost: 'm3u.example-a.com', Enabled: true, Slots: 2, GapSeconds: 5, TimeoutSeconds: 10, FailureThreshold: 2 },
-    { TunerHostId: 'bbbb2222bbbb2222bbbb2222bbbb2222', Name: 'Provider B', SourceHost: 'm3u.example-b.com', Enabled: true, Slots: 1, GapSeconds: 5, TimeoutSeconds: 10, FailureThreshold: 2 },
-    { TunerHostId: 'cccc3333cccc3333cccc3333cccc3333', Name: 'Provider C', SourceHost: 'lists.example-c.org', Enabled: true, Slots: 1, GapSeconds: 5, TimeoutSeconds: 10, FailureThreshold: 2 } ],
+    { TunerHostId: 'aaaa1111aaaa1111aaaa1111aaaa1111', Name: 'Provider A', EmbyName: 'Emby Tuner A', DisplayName: 'Provider A', SourceHost: 'm3u.example-a.com', Enabled: true, Slots: 2, GapSeconds: 5, TimeoutSeconds: 10, FailureThreshold: 2 },
+    { TunerHostId: 'bbbb2222bbbb2222bbbb2222bbbb2222', Name: 'Provider B', EmbyName: 'Emby Tuner B', DisplayName: 'Provider B', SourceHost: 'm3u.example-b.com', Enabled: true, Slots: 1, GapSeconds: 5, TimeoutSeconds: 10, FailureThreshold: 2 },
+    { TunerHostId: 'cccc3333cccc3333cccc3333cccc3333', Name: 'Provider C', EmbyName: 'Emby Tuner C', DisplayName: 'Provider C', SourceHost: 'lists.example-c.org', Enabled: true, Slots: 1, GapSeconds: 5, TimeoutSeconds: 10, FailureThreshold: 2 } ],
   Results: [
     { ChannelName: 'News One HD', TunerName: 'Provider A', Status: 'Online', LastCheckUtc: '2026-12-09T09:02:11Z', ConsecutiveFails: 0, Reason: 'MPEG-TS sync 99/99' },
     { ChannelName: 'Sports Central', TunerName: 'Provider A', Status: 'Online', LastCheckUtc: '2026-12-09T09:02:18Z', ConsecutiveFails: 0, Reason: 'MPEG-TS sync 99/99' },
@@ -23,14 +23,14 @@ const health = {
     { ChannelName: 'Regional TV 2', TunerName: 'Provider C', Status: 'Online', LastCheckUtc: '2026-12-09T09:03:47Z', ConsecutiveFails: 0, Reason: 'HLS OK, segment: MPEG-TS' } ],
   History: [
     { DateUtc: '2026-12-09T08:00:05Z', Tuners: [
-      { TunerName: 'Provider A', PreviousCount: 210, CurrentCount: 211, Added: [{ Name: 'Cooking Now' }], Removed: [] },
-      { TunerName: 'Provider B', PreviousCount: 71, CurrentCount: 70, Added: [], Removed: [{ Name: 'Retro Music' }] },
+      { TunerHostId: 'aaaa1111aaaa1111aaaa1111aaaa1111', TunerName: 'Provider A', PreviousCount: 210, CurrentCount: 211, Added: [{ Name: 'Cooking Now' }, { Name: 'Sports Recap' }], Removed: [], Changed: [{ OldName: 'Event Slot 6: Lions vs Tigers', NewName: 'Event Slot 6' }, { OldName: 'Kids Zone', NewName: 'Kids Zone HD' }, { OldName: 'Event Slot 7', NewName: 'Event Slot 7: Hawks vs Eagles' }], Ambiguous: 1 },
+      { TunerHostId: 'bbbb2222bbbb2222bbbb2222bbbb2222', TunerName: 'Provider B', PreviousCount: 71, CurrentCount: 70, Added: [], Removed: [{ Name: 'Retro Music' }] },
       { TunerName: 'Provider C', PreviousCount: 28, CurrentCount: 28, Added: [], Removed: [] } ] },
     { DateUtc: '2026-12-08T08:00:03Z', Tuners: [
       { TunerName: 'Provider A', PreviousCount: 210, CurrentCount: 210, Baseline: true, Added: [], Removed: [] },
       { TunerName: 'Provider B', PreviousCount: 71, CurrentCount: 71, Baseline: true, Added: [], Removed: [] },
       { TunerName: 'Provider C', PreviousCount: 28, CurrentCount: 28, Baseline: true, Added: [], Removed: [] } ] } ],
-  LastDiffSummary: 'IPTV lineup: 1 added, 1 removed', LastScanSummary: 'Health scan (scheduled) finished 2026-12-09 04:03', CurrentJob: null, Idle: true
+  LastDiffSummary: 'IPTV lineup: 2 new, 1 deleted, 3 changed', LastScanSummary: 'Health scan (scheduled) finished 2026-12-09 04:03', CurrentJob: null, Idle: true
 };
 const items = ['News One HD', 'Sports Central', 'Movie Classics', 'Kids Channel', 'Documentary Plus', 'Regional TV 1', 'Regional TV 2'].map((n, i) => ({ Id: 'c' + i, ManagementId: 'm_' + i, Name: n, ChannelNumber: String(i + 1), TunerName: 'IPTV', Disabled: false, SortIndexNumber: i, ImageTags: {} }));
 const mock = 'window.__health = ' + JSON.stringify(health) + ';\nwindow.__posts = [];\nwindow.__items = ' + JSON.stringify(items) + ';\n' + [
@@ -46,7 +46,7 @@ const mock = 'window.__health = ' + JSON.stringify(health) + ';\nwindow.__posts 
 "  ajax: function (req) { var p = req.url.split('?')[0];",
 "    if (req.type === 'POST') window.__posts.push({ path: p, data: req.data });",
 "    if (p === 'IptvMapper/Health/Progress') { window.__progressCalls = (window.__progressCalls || 0) + 1; return Promise.resolve(window.__progress || { Progress: null, Results: window.__health.Results, History: window.__health.History }); }",
-"    if (p === 'IptvMapper/Health' || p === 'IptvMapper/Health/Settings') { if (req.type === 'POST' && req.data) { window.__lastSave = JSON.parse(req.data); } return Promise.resolve(window.__health); }",
+"    if (p === 'IptvMapper/Health' || p === 'IptvMapper/Health/Settings') { if (req.type === 'POST' && req.data) { var b = JSON.parse(req.data); window.__lastSave = b; (b.Tuners || []).forEach(function (t) { var h = window.__health.Tuners.filter(function (x) { return x.TunerHostId === t.TunerHostId; })[0]; if (h && t.DisplayName !== undefined) { var old = h.Name; h.DisplayName = t.DisplayName; h.Name = t.DisplayName || h.EmbyName; window.__health.Results.forEach(function (r) { if (r.TunerName === old) r.TunerName = h.Name; }); window.__health.History.forEach(function (run) { run.Tuners.forEach(function (x) { if (x.TunerName === old) x.TunerName = h.Name; }); }); } }); } return Promise.resolve(window.__health); }",
 "    if (p === 'IptvMapper/Health/RunDiff') return Promise.resolve({ Ok: true, Message: 'Lineup diff started.' });",
 "    if (p === 'IptvMapper/Health/RunScan') return Promise.resolve({ Ok: true, Message: 'Health scan started.' });",
 "    if (p === 'IptvMapper/Health/TestEmail') return Promise.resolve({ Ok: true, Message: 'Sent to alerts@example.com' });",
@@ -89,7 +89,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const resRows = await p.$$eval('.iptvm-h-results-body tr', t => t.length);
   ok(resRows === 7, 'results table 7 rows (' + resRows + ')');
   const hist = await p.$$eval('.iptvm-h-history-body tr', t => t.map(r => r.textContent.replace(/\s+/g, ' ')));
-  ok(hist.length === 6 && hist.some(r => r.includes('+ Cooking Now')) && hist.some(r => r.includes('- Retro Music')), 'history shows adds/removes');
+  ok(hist.length === 6 && hist.some(r => r.includes('+ Cooking Now')) && hist.some(r => r.includes('- Retro Music')), 'history shows new and deleted channels');
+  ok(hist.some(r => r.includes('Event Slot 6: Lions vs Tigers → Event Slot 6') && r.includes('Kids Zone → Kids Zone HD')), 'history shows Changed as before -> after (' + (hist[0] || '').slice(0, 160) + ')');
+  ok(hist.some(r => r.includes('1 ambiguous, not paired')), 'history notes ambiguous matches');
+  const hcounts = await p.$$eval('.iptvm-h-history-body tr', t => t.slice(0, 3).map(r => [3, 4, 5].map(i => r.cells[i].querySelector('.iptvm-h-count') ? r.cells[i].querySelector('.iptvm-h-count').textContent : '-').join('/')));
+  ok(hcounts[0] === '2/0/3' && hcounts[1] === '0/1/0', 'history shows the three counts per provider (' + hcounts.join(' ') + ')');
+  const hheads = await p.$$eval('.iptvm-h-history thead th', t => t.map(x => x.textContent.trim()));
+  ok(hheads.join('|') === 'Date|Tuner|Channels|New|Deleted|Changed', 'history columns: ' + hheads.join('|'));
+  ok(/Last diff: IPTV lineup: 2 new, 1 deleted, 3 changed/.test(await p.$eval('.iptvm-h-status', e => e.textContent)), 'Last diff line shows new / deleted / changed');
+  ok(/Send email when channels are new, deleted or changed/.test(await p.$eval('.iptvm-h-emailenabled', e => e.parentElement.textContent)), 'email checkbox label updated');
   const heads = await p.$$eval('.iptvm-h-results thead th', t => t.map(x => x.textContent.trim()));
   ok(heads.join('|') === 'Channel|Tuner|Status|Last check|Consecutive fails|Reason', 'results columns: ' + heads.join('|'));
   const C = require('./checks.js')(p, ok);
@@ -197,11 +205,25 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sleep(1500);
   const pt = await p.$eval('.iptvm-h-progress-text', e => e.textContent);
   ok(/Lineup diff: checking tuner 2 of 3/.test(pt), 'diff: progress shown while running: ' + pt);
-  await p.evaluate(() => { window.__health.Progress = null; window.__progress = { Progress: null, LastCompleted: { JobType: 'diff', Ok: true, FinishedUtc: '2026-12-09T22:50:00Z', Message: 'Done: lineup diff - 1 added, 0 removed; email sent.', EmailStatus: 'sent' }, Results: window.__health.Results, History: window.__health.History }; });
+  await p.evaluate(() => { window.__health.Progress = null; window.__progress = { Progress: null, LastCompleted: { JobType: 'diff', Ok: true, FinishedUtc: '2026-12-09T22:50:00Z', Message: 'Done: lineup diff - 2 new, 1 deleted, 3 changed; email sent.', EmailStatus: 'sent' }, Results: window.__health.Results, History: window.__health.History }; });
   await sleep(4000);
   const dm = await p.$eval('.iptvm-h-msg', e => e.textContent);
-  ok(dm === 'Done: lineup diff - 1 added, 0 removed; email sent.', 'diff: completion message without reload: ' + dm);
+  ok(dm === 'Done: lineup diff - 2 new, 1 deleted, 3 changed; email sent.', 'diff: completion message shows the three counts: ' + dm);
   ok(await p.$eval('.iptvm-h-progress', e => e.style.display === 'none'), 'diff: progress bar hidden after completion');
+  // preview: the Done line and the lineup history only (the sections in between are hidden for the picture)
+  await p.evaluate(() => {
+    window.__hidden = [];
+    const box = document.querySelector('.iptvm-pane[data-ipane=health]');
+    let flag = false;
+    Array.from(box.querySelectorAll('h3')).forEach(h => { if (/^Schedules/.test(h.textContent)) flag = true; if (/^Lineup history/.test(h.textContent)) flag = false; });
+    const kids = Array.from(box.querySelector('.iptvm-health') ? box.querySelector('.iptvm-health').children : box.children);
+    flag = false;
+    kids.forEach(k => { if (k.tagName === 'H3' && /^Schedules/.test(k.textContent)) flag = true; if (k.tagName === 'H3' && /^Lineup history/.test(k.textContent)) flag = false; if (flag) { window.__hidden.push([k, k.style.display]); k.style.display = 'none'; } });
+  });
+  await p.evaluate(() => window.scrollTo(0, 0));
+  const hbox = await p.$('.iptvm-pane[data-ipane=health]');
+  await hbox.screenshot({ path: path.join(SHOT, 'iptv-154-health-history.png') });
+  await p.evaluate(() => { (window.__hidden || []).forEach(x => { x[0].style.display = x[1]; }); });
   await p.evaluate(() => window.scrollTo(0, 0));
   await p.screenshot({ path: path.join(SHOT, 'health-diff-done.png'), fullPage: true });
   // ---- 1.5.3: sortable Health results
@@ -239,6 +261,57 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok((await hnames()).join('|') === horder.split('|').reverse().join('|') && (await harrow('last')) === '\u25BC', 'second click on last check: descending');
   await hclick('last');
   ok((await hnames()).join('|') === hbefore && (await harrow('last')) === '', 'third click clears the sort (original order)' + '\nBEFORE ' + hbefore + '\nAFTER  ' + (await hnames()).join('|'));
+
+  // ---------------- 1.5.4: provider display names (General tab), applied to the Health tab and the channel list
+  await p.evaluate(() => { window.__lastSave = null; window.__posts = []; window.__progress = null; window.__health.Progress = null; });
+  await p.click('.iptvm-tab[data-itab=general]'); await sleep(900);
+  const prow = () => p.$$eval('.iptvm-g-providers-body tr[data-ptuner]', trs => trs.map(tr => ({ emby: tr.cells[0].textContent.trim(), id: tr.cells[1].textContent.trim(), val: tr.querySelector('.iptvm-g-pname').value, ph: tr.querySelector('.iptvm-g-pname').placeholder, shown: tr.cells[3].textContent.trim() })));
+  const ptype = (i, v) => p.evaluate((i, v) => { const e = document.querySelectorAll('.iptvm-g-pname')[i]; e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, i, v);
+  const pr0 = await prow();
+  ok(pr0.length === 3 && pr0.map(r => r.emby).join('|') === 'Emby tuner A|Emby tuner B|Emby tuner C'.replace(/tuner/g, 'Tuner'), 'providers: one row per tuner with its Emby name (' + pr0.map(r => r.emby).join('|') + ')');
+  ok(pr0.map(r => r.val).join('|') === 'Provider A|Provider B|Provider C' && pr0[1].ph === 'Emby Tuner B' && pr0[0].id === 'aaaa1111', 'providers: saved display names loaded, Emby name as placeholder, short id');
+  const gpane = await p.$eval('.iptvm-pane[data-ipane=general]', e => e.textContent);
+  ok(!/example-a\.com|example-b\.com|https?:/.test(gpane), 'providers: no M3U URL or host shown');
+  const pheads = await p.$$eval('.iptvm-g-providers thead th', t => t.map(x => x.textContent.trim()));
+  ok(pheads.join('|') === 'Emby tuner|Tuner id|Display name|Shown as', 'providers: columns ' + pheads.join('|'));
+  await ptype(2, '');
+  await p.evaluate(() => window.scrollTo(0, 0));
+  const pbox = await p.$eval('.iptvm-general-form', f => { const h = Array.from(f.querySelectorAll('h3')).find(x => /^Providers/.test(x.textContent)); const b = f.querySelector('.iptvm-g-provsave'); const r1 = h.getBoundingClientRect(), r2 = b.getBoundingClientRect(); window.scrollTo(0, window.scrollY + r1.top - 20); const a = h.getBoundingClientRect(), z = b.getBoundingClientRect(); return { x: Math.max(0, a.left - 20), y: Math.max(0, a.top - 12), w: Math.min(1100, a.width + 40), h: z.bottom - a.top + 28 }; });
+  await p.screenshot({ path: path.join(SHOT, 'iptv-154-providers-settings.png'), clip: { x: pbox.x, y: pbox.y, width: pbox.w, height: pbox.h } });
+  await ptype(2, 'Provider C');
+  await ptype(0, '');
+  ok((await prow())[0].shown === 'Emby Tuner A', 'blank display name -> "Shown as" falls back to the Emby tuner name at once');
+  await ptype(2, 'Provider B');
+  ok(/same name/i.test(await p.$eval('.iptvm-g-provmsg', e => e.textContent)), 'duplicate names are flagged');
+  await ptype(2, 'Provider C'); await ptype(1, 'Provider B2');
+  ok(!/same name/i.test(await p.$eval('.iptvm-g-provmsg', e => e.textContent)) && (await prow())[1].shown === 'Provider B2', 'typing updates "Shown as" and clears the warning');
+  await p.click('.iptvm-g-provsave'); await sleep(600);
+  const ps = await p.evaluate(() => window.__lastSave);
+  ok(ps && Object.keys(ps).join(',') === 'Tuners' && ps.Tuners.length === 3 && ps.Tuners.every(t => Object.keys(t).sort().join(',') === 'DisplayName,TunerHostId'), 'save posts only Tuners[{TunerHostId, DisplayName}] (null fields keep stored values server-side)');
+  ok(ps && ps.Tuners[0].DisplayName === '' && ps.Tuners[1].DisplayName === 'Provider B2' && ps.Tuners[2].DisplayName === 'Provider C', 'save sends the changed, blank and unchanged names');
+  ok(/Saved/.test(await p.$eval('.iptvm-g-provmsg', e => e.textContent)), 'save message shown: ' + await p.$eval('.iptvm-g-provmsg', e => e.textContent));
+  const pr1 = await prow();
+  ok(pr1.map(r => r.shown).join('|') === 'Emby Tuner A|Provider B2|Provider C' && pr1[0].val === '', 'providers table shows the server result after saving');
+  // applied at once, no reload: Health tab and channel list
+  const chTuners = await p.$$eval('.iptvm-f-tuner option', o => o.map(x => x.textContent.trim()));
+  ok(chTuners.includes('Emby Tuner A') && chTuners.includes('Provider B2') && !chTuners.includes('Provider A'), 'channel list tuner filter uses the new names (' + chTuners.join(',') + ')');
+  const chCells = await p.$$eval('.iptvm-tbody tr .iptvm-c-tuner', c => c.map(x => x.textContent.trim()));
+  ok(chCells.some(t => t.startsWith('Emby Tuner A')) && chCells.some(t => t.startsWith('Provider B2')), 'channel list rows use the new names');
+  await p.click('.iptvm-tab[data-itab=health]'); await sleep(900);
+  const ht = await p.$$eval('.iptvm-h-tuners-body tr[data-tuner]', trs => trs.map(tr => tr.cells[0].textContent.replace(/\s+/g, ' ').trim()));
+  ok(/^Emby Tuner A /.test(ht[0]) && /^Provider B2 \(Emby Tuner B\)/.test(ht[1]), 'Health tuners table: display name, Emby name in brackets (' + ht.join(' | ') + ')');
+  const hr = await p.$$eval('.iptvm-h-results-body tr', trs => trs.map(tr => tr.cells[1].textContent.trim()));
+  ok(hr.includes('Provider B2') && hr.includes('Emby Tuner A') && !hr.includes('Provider A'), 'Health results table uses the new names (' + [...new Set(hr)].join(',') + ')');
+  const hh = await p.$$eval('.iptvm-h-history-body tr', trs => trs.map(tr => tr.cells[1].textContent.trim()));
+  ok(hh.includes('Provider B2') && hh.includes('Emby Tuner A') && !hh.includes('Provider A'), 'Health history uses the new names, also for old runs (' + [...new Set(hh)].join(',') + ')');
+  await p.click('.iptvm-tab[data-itab=general]'); await sleep(500);
+  const C3 = require('./checks.js')(p, okC);
+  await sv('.iptvm-g-providers'); await sleep(200);
+  await C3.run('Providers', '.iptvm-g-providers', 'Display name', 'claw.iptvmapper.cols.providers', async () => { await p.click('.iptvm-g-provsave'); await sleep(400); });
+  const stp = await p.evaluate(() => localStorage.getItem('claw.iptvmapper.cols.providers'));
+  ok(!!stp, 'providers table: resized column widths saved (' + stp + ')');
+  await p.evaluate(() => window.scrollTo(0, 0));
+  await p.screenshot({ path: path.join(SHOT, 'providers.png'), fullPage: true });
 
   ok(errs.length === 0, 'no page errors ' + errs.join(' | '));
   await b.close(); console.log(passes + ' passed, ' + fails + ' failed'); process.exit(fails ? 1 : 0);

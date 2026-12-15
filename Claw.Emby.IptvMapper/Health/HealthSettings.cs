@@ -51,6 +51,45 @@ namespace Claw.Emby.IptvMapper.Health
         public int GapSeconds { get; set; } = 5;
         public int TimeoutSeconds { get; set; } = 10;
         public int FailureThreshold { get; set; } = 2;
+        /// <summary>1.5.4: name shown for this provider everywhere in the plugin (emails, Health tab, channel list). Blank = use the Emby tuner name.</summary>
+        public string DisplayName { get; set; } = "";
+    }
+
+    /// <summary>Provider (tuner) display names: the user's name if set, else the Emby tuner name.</summary>
+    public static class ProviderNames
+    {
+        public const int MaxLength = 40;
+
+        /// <summary>Trims, drops control characters, collapses blanks and caps the length. Null becomes "".</summary>
+        public static string Clean(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return string.Empty;
+            var sb = new System.Text.StringBuilder();
+            var lastSpace = false;
+            foreach (var ch in s)
+            {
+                if (char.IsControl(ch) || char.IsWhiteSpace(ch))
+                {
+                    if (!lastSpace && sb.Length > 0) sb.Append(' ');
+                    lastSpace = true;
+                    continue;
+                }
+
+                sb.Append(ch);
+                lastSpace = false;
+            }
+
+            var t = sb.ToString().Trim();
+            return t.Length > MaxLength ? t.Substring(0, MaxLength).TrimEnd() : t;
+        }
+
+        public static string Resolve(HealthSettings s, string tunerHostId, string embyName)
+        {
+            var t = (s?.Tuners ?? Array.Empty<TunerHealthSettings>()).FirstOrDefault(x => x != null && string.Equals(x.TunerHostId, tunerHostId, StringComparison.OrdinalIgnoreCase));
+            var dn = Clean(t?.DisplayName);
+            if (dn.Length > 0) return dn;
+            return string.IsNullOrWhiteSpace(embyName) ? "M3U" : embyName;
+        }
     }
 
     public static class HealthDefaults
@@ -77,6 +116,7 @@ namespace Claw.Emby.IptvMapper.Health
                 t.GapSeconds = Math.Max(0, Math.Min(600, t.GapSeconds));
                 t.TimeoutSeconds = Math.Max(2, Math.Min(60, t.TimeoutSeconds));
                 t.FailureThreshold = Math.Max(1, Math.Min(10, t.FailureThreshold));
+                t.DisplayName = ProviderNames.Clean(t.DisplayName);
             }
 
             if (s.Email.SmtpPort <= 0 || s.Email.SmtpPort > 65535) s.Email.SmtpPort = 587;
